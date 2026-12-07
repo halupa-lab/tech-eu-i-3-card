@@ -1,0 +1,145 @@
+<!doctype html>
+<!--
+  Local preview of the card without Home Assistant. Open this file directly in a browser
+  (file://, no server): the card is a classic script, so it loads without a module server.
+  ha-card and ha-icon are stubs; theme colours approximate the HA default theme.
+-->
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card Preview</title>
+<style>
+  :root, [data-theme="dark"] {
+    --primary-background-color: #111111;
+    --secondary-background-color: #282828;
+    --card-background-color: #1c1c1c;
+    --primary-text-color: #e1e1e1;
+    --secondary-text-color: #9b9b9b;
+    --disabled-text-color: #6f6f6f;
+    --divider-color: rgba(225, 225, 225, 0.12);
+    --primary-color: #03a9f4;
+    --error-color: #db4437;
+  }
+  [data-theme="light"] {
+    --primary-background-color: #fafafa;
+    --secondary-background-color: #e5e5e5;
+    --card-background-color: #ffffff;
+    --primary-text-color: #212121;
+    --secondary-text-color: #727272;
+    --disabled-text-color: #bdbdbd;
+    --divider-color: rgba(0, 0, 0, 0.12);
+  }
+  body { margin: 0; padding: 16px; background: var(--primary-background-color); color: var(--primary-text-color); font-family: Roboto, system-ui, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+  .bar button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--divider-color); background: none; color: inherit; cursor: pointer; }
+  .cards small { display: block; color: var(--secondary-text-color); margin-bottom: 4px; }
+</style>
+<script>
+  // Stubs must exist before the card builds its DOM.
+  // Page CSS does not reach into the card's shadow root, so the stub styles itself like the real ha-card.
+  customElements.define('ha-card', class extends HTMLElement {
+    connectedCallback() {
+      Object.assign(this.style, { display: 'block', background: 'var(--card-background-color)', border: '1px solid var(--divider-color)', borderRadius: '12px' });
+    }
+  });
+  // Real ha-icon draws an MDI path; this stub does the same with paths from @mdi/js (loaded below).
+  customElements.define('ha-icon', class extends HTMLElement {
+    static get observedAttributes() { return ['icon']; }
+    // Icons live inside the card's shadow root, out of reach of document.querySelectorAll,
+    // so the stub keeps its own list to redraw once the icon paths arrive.
+    connectedCallback() { (window.ICONS ||= new Set()).add(this); this._draw(); }
+    disconnectedCallback() { window.ICONS.delete(this); }
+    attributeChangedCallback() { this._draw(); }
+    _draw() {
+      if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+      const name = (this.getAttribute('icon') || '').replace(/^mdi:/, '');
+      const key = 'mdi' + name.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join('');
+      const d = (window.MDI || {})[key] || '';
+      this.shadowRoot.innerHTML = `<svg viewBox="0 0 24 24" style="width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);fill:currentColor;display:block"><path d="${d}"/></svg>`;
+      if (window.MDI && !d) console.warn('preview: unknown icon', name);
+    }
+  });
+</script>
+<script src="../tech-eu-i-3-card.js"></script>
+</head>
+<body>
+<div class="bar" id="scenarios"></div>
+<div class="bar">
+  <button data-theme-btn="dark">Темна</button>
+  <button data-theme-btn="light">Світла</button>
+</div>
+<div class="bar" id="widths"></div>
+<div class="cards" id="cards"></div>
+
+<script type="module">
+  window.MDI = await import('https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/+esm');
+  (window.ICONS || []).forEach((i) => i._draw());
+
+  // Entity IDs here are only labels for the stub hass.
+  const CONFIG = {
+    type: 'custom:tech-eu-i-3-card',
+    supply_temp: 'sensor.supply', outside_temp: 'sensor.outside', mode: 'sensor.mode',
+    circuit1_temp: 'sensor.c1_temp', circuit1_setpoint: 'sensor.c1_set', circuit1_valve: 'sensor.c1_valve',
+    circuit2_temp: 'sensor.c2_temp', circuit2_setpoint: 'sensor.c2_set', circuit2_valve: 'sensor.c2_valve',
+    pumps: [
+      { entity: 'binary_sensor.p1', name: 'Насос ЦО' },
+      { entity: 'binary_sensor.p2', name: 'Циркуляційний' },
+      { entity: 'binary_sensor.p3', name: 'Насос ГВП' },
+    ],
+    heating_demand: 'binary_sensor.demand',
+  };
+  // Values from the working doc, 07.12.2026 20:15, plus a warm afternoon and a cloud outage.
+  const SCENARIOS = {
+    'Вечір, подачі мало': { supply: 26.9, outside: -0.9, c1: 26.9, s1: 35, v1: 100, c2: 26.3, s2: 32, v2: 100, p1: 'on', p2: 'off', p3: 'off', d: 'off' },
+    'Норма': { supply: 48.2, outside: 3.4, c1: 34.8, s1: 35, v1: 42, c2: 31.9, s2: 32, v2: 37, p1: 'on', p2: 'on', p3: 'off', d: 'on' },
+    'Немає хмари': { all: 'unavailable' },
+    'Тільки обов’язкове': { supply: 40.1, minimal: true },
+  };
+  const WIDTHS = [320, 450, 600];
+
+  const hassFor = (s) => {
+    const st = (v) => ({ state: s.all || (v == null ? 'unknown' : String(v)), attributes: {} });
+    const c = CONFIG;
+    return { states: {
+      [c.supply_temp]: st(s.supply), [c.outside_temp]: st(s.outside), [c.mode]: st('Parallel pumps'),
+      [c.circuit1_temp]: st(s.c1), [c.circuit1_setpoint]: st(s.s1), [c.circuit1_valve]: st(s.v1),
+      [c.circuit2_temp]: st(s.c2), [c.circuit2_setpoint]: st(s.s2), [c.circuit2_valve]: st(s.v2),
+      'binary_sensor.p1': st(s.p1), 'binary_sensor.p2': st(s.p2), 'binary_sensor.p3': st(s.p3), [c.heating_demand]: st(s.d),
+    } };
+  };
+
+  const cardsEl = document.getElementById('cards');
+  const label = document.createElement('small');
+  const col = document.createElement('div');
+  const card = document.createElement('tech-eu-i-3-card');
+  col.append(label, card);
+  cardsEl.append(col);
+  const setWidth = (w) => {
+    col.style.width = `${w}px`;
+    label.textContent = `${w}px`;
+  };
+  for (const w of WIDTHS) {
+    const b = document.createElement('button');
+    b.textContent = w;
+    b.onclick = () => setWidth(w);
+    document.getElementById('widths').append(b);
+  }
+  setWidth(450);
+  const show = (name) => {
+    const s = SCENARIOS[name];
+    card.setConfig(s.minimal ? { type: CONFIG.type, supply_temp: CONFIG.supply_temp } : CONFIG);
+    card.hass = hassFor(s);
+  };
+  document.addEventListener('hass-more-info', (e) => console.info('hass-more-info', e.detail.entityId));
+  for (const name of Object.keys(SCENARIOS)) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => show(name);
+    document.getElementById('scenarios').append(b);
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach((b) => (b.onclick = () => (document.documentElement.dataset.theme = b.dataset.themeBtn)));
+  show(Object.keys(SCENARIOS)[0]);
+</script>
+</body>
+</html>

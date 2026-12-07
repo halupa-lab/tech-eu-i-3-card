@@ -1,0 +1,78 @@
+# TECH EU-i-3 Card
+
+A Home Assistant card for the TECH EU-i-3 Plus underfloor heating controller, read through the [tech-controllers](https://github.com/mariusz-ostoja-swierczynski/tech-controllers) integration (eModul cloud). Every entity comes from the card YAML.
+
+One JavaScript file, no build step, no dependencies. **Read-only:** the card never calls services and never shows controls. Clicking an item opens the standard Home Assistant dialog of its entity (history), nothing else.
+
+## What the card shows
+
+- Supply temperature from the boiler (CH sensor), the controller's operating mode, and the outside temperature.
+- Two circuits side by side (stacked when the card is narrow): temperature after the valve, setpoint, valve opening % as a bar. At 100 % the bar turns amber. When the supply itself is lower than a circuit's setpoint, the block says by how much: the valve cannot make up for it.
+- Pumps (as many as you list, with your names) and the heating demand contact: «увімк.» / «вимк.» as eModul reports them (`on` / `off`).
+- «Немає даних від TECH (eModul)» when the supply sensor is unavailable (the integration could not reach the cloud); the values below are faded.
+- `unavailable` / `unknown` / missing values are shown as «—», never as 0. Return temperature sensors are not used (the EU-i-3 Plus reports −203 °C without a return sensor).
+- Light and dark theme follow the Home Assistant theme.
+
+The integration polls eModul every 60 seconds, so values can be up to about a minute old.
+
+## Install (HACS)
+
+1. HACS → ⋮ → Custom repositories → paste this repository URL, category **Dashboard** → Add.
+2. Open **TECH EU-i-3 Card** in HACS → Download.
+3. Reload the browser page.
+
+## Card YAML
+
+```yaml
+type: custom:tech-eu-i-3-card
+supply_temp: sensor.xxx        # CH sensor Temperature (required)
+outside_temp: sensor.xxx       # External temperature Temperature
+mode: sensor.xxx               # Operating mode
+circuit1_name: Контур 1
+circuit1_temp: sensor.xxx      # Built-in valve 1 Temperature
+circuit1_setpoint: sensor.xxx  # Built-in valve 1 Set temp.
+circuit1_valve: sensor.xxx     # Built-in valve 1 (%)
+circuit2_name: Контур 2
+circuit2_temp: sensor.xxx
+circuit2_setpoint: sensor.xxx
+circuit2_valve: sensor.xxx
+pumps:
+  - entity: binary_sensor.xxx  # CH pump
+    name: Насос ЦО
+  - entity: binary_sensor.xxx  # Circulation pump
+    name: Циркуляційний
+heating_demand: binary_sensor.xxx  # Need for heating
+```
+
+Only `supply_temp` is required. A circuit with none of its keys is left out. `title` defaults to «Опалення».
+
+### Finding the entity IDs
+
+Developer Tools → Template; this prints the YAML above with your entity IDs, matched by the names the integration gives:
+
+```jinja
+{%- set keys = [
+  ('supply_temp', 'CH sensor Temperature'),
+  ('outside_temp', 'External temperature Temperature'),
+  ('mode', 'Operating mode'),
+  ('circuit1_temp', 'Built-in valve 1 Temperature'),
+  ('circuit1_setpoint', 'Built-in valve 1 Set temp.'),
+  ('circuit1_valve', 'Built-in valve 1'),
+  ('circuit2_temp', 'Built-in valve 2 Temperature'),
+  ('circuit2_setpoint', 'Built-in valve 2 Set temp.'),
+  ('circuit2_valve', 'Built-in valve 2'),
+  ('heating_demand', 'Need for heating'),
+] %}
+{%- set ents = expand(integration_entities('tech'))
+     | selectattr('domain', 'in', ['sensor', 'binary_sensor']) | list %}
+type: custom:tech-eu-i-3-card
+{%- for key, name in keys %}
+{%- set ns = namespace(id='NOT FOUND') %}
+{%- for s in ents if s.name.endswith(name) %}{% set ns.id = s.entity_id %}{% endfor %}
+{{ key }}: {{ ns.id }}
+{%- endfor %}
+# binary sensors (pumps and contacts), pick the pumps for `pumps:`
+{%- for s in ents if s.domain == 'binary_sensor' %}
+# {{ s.entity_id }} = {{ s.state }} ({{ s.name }})
+{%- endfor %}
+```
