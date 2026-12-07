@@ -44,7 +44,7 @@ pumps:
 heating_demand: binary_sensor.xxx  # Need for heating
 ```
 
-Only `supply_temp` is required. A circuit with none of its keys is left out. `title` defaults to «Опалення».
+Full example with real entity IDs: [examples/tech-eu-i-3-plus.yaml](examples/tech-eu-i-3-plus.yaml). Only `supply_temp` is required. A circuit with none of its keys is left out. `title` defaults to «Опалення».
 
 ### Finding the entity IDs
 
