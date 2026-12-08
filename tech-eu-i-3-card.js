@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.3.0';
+const CARD_VERSION = '0.3.1';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 
@@ -412,7 +412,7 @@ class TechEuI3Card extends HTMLElement {
 // a value is stored only when it changes, so a long flat stretch is a step, not a slope).
 const G_SERIES = [
   { key: 'supply_temp', label: 'Подача', color: '#ff7043', axis: 't', unit: '°C', gap: 15 },
-  { key: 'boiler_flow', label: 'Подача котла', color: '#e53935', axis: 't', unit: '°C', gap: 15, dash: true },
+  { key: 'boiler_flow', label: 'Вихід котла', color: '#e53935', axis: 't', unit: '°C', gap: 15, dash: true },
   { key: 'circuit1_temp', label: 'Контур 1', color: '#ffb300', axis: 't', unit: '°C', gap: 15 },
   { key: 'circuit2_temp', label: 'Контур 2', color: '#ab47bc', axis: 't', unit: '°C', gap: 15 },
   { key: 'circuit1_valve', label: 'Клапан 1', color: '#26a69a', axis: 'p', unit: '%', gap: 15 },
@@ -423,6 +423,12 @@ const G_HISTORY_HOURS = 24;
 const G_REFETCH_MS = 30 * 60 * 1000; // full reload: trims the window and fixes missed updates
 const G_REDRAW_MS = 30 * 1000;
 const G_FULL = 99.5; // a valve at or above this is "fully open"
+// Optional binary sensor "the boiler heats the DHW tank". The boiler's own flow sensor then reads the
+// water going to the tank, not to the heating: the boiler line breaks there and a strip marks it.
+const G_DHW = 'boiler_dhw';
+const G_DHW_COLOR = '#29b6f6';
+const G_DHW_H = 6;
+const gConv = (k, s) => (k === G_DHW ? (s === 'on' ? 1 : s === 'off' ? 0 : null) : parseNum(s));
 const GCH = { h: 220, l: 30, r: 34, t: 8, b: 22 };
 
 const fmtMin = (ms) => {
@@ -454,6 +460,7 @@ const G_STYLES = `
   svg.chart .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
   svg.chart .tick { stroke-dasharray: 2 4; }
   svg.chart .full { fill: #f5a400; opacity: 0.12; }
+  svg.chart .dhw { fill: ${G_DHW_COLOR}; opacity: 0.8; }
   svg.chart .cursor { stroke: var(--primary-color); stroke-width: 1.5; stroke-dasharray: 5 4; }
   #chartbox { position: relative; min-height: ${GCH.h}px; }
   .graph-msg { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); white-space: nowrap;
@@ -469,6 +476,7 @@ const G_STYLES = `
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.12)); }
   .fs span, .fs b { white-space: nowrap; }
   .fs b { font-variant-numeric: tabular-nums; color: #f5a400; }
+  .fs.dhw b { color: ${G_DHW_COLOR}; }
   .graph-bottom { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .ranges { display: flex; gap: 6px; width: 100%; }
   .ranges button { flex: 1 1 0; min-width: 0; white-space: nowrap; font: inherit; font-size: 0.8rem; padding: 4px 2px; border-radius: 8px; cursor: pointer;
@@ -619,8 +627,14 @@ class TechEuI3GraphCard extends HTMLElement {
     this._built = true;
   }
 
-  async _fetchHistory(start, end) {
+  _keys() {
     const keys = this._series().map((s) => s.key);
+    if (this._config[G_DHW]) keys.push(G_DHW);
+    return keys;
+  }
+
+  async _fetchHistory(start, end) {
+    const keys = this._keys();
     const ids = [...new Set(keys.map((k) => this._config[k]))];
     const res = await this._hass.callWS({
       type: 'history/history_during_period',
@@ -632,7 +646,7 @@ class TechEuI3GraphCard extends HTMLElement {
     });
     const hist = {};
     // Compressed states: s = state, lu = last_updated in SECONDS, lc = last_changed if different.
-    for (const k of keys) hist[k] = (res[this._config[k]] || []).map((x) => [(x.lc || x.lu) * 1000, parseNum(x.s)]);
+    for (const k of keys) hist[k] = (res[this._config[k]] || []).map((x) => [(x.lc || x.lu) * 1000, gConv(k, x.s)]);
     return hist;
   }
 
@@ -734,21 +748,21 @@ class TechEuI3GraphCard extends HTMLElement {
       const t = Date.parse(st.last_changed);
       const pts = this._hist[k];
       const last = pts[pts.length - 1];
-      if (Number.isFinite(t) && (!last || t > last[0])) pts.push([t, parseNum(st.state)]);
+      if (Number.isFinite(t) && (!last || t > last[0])) pts.push([t, gConv(k, st.state)]);
     }
     if (this._end != null) return;
     if (Date.now() - this._drawnAt > G_REDRAW_MS) this._drawGraph();
     else if (this._selT == null) this._showPoint();
   }
 
-  // Runs [start, end] in the window where a valve is fully open.
-  _fullRuns(pts, t0, t1) {
+  // Runs [start, end] in the window where the value is at least thr (a valve fully open, DHW on).
+  _fullRuns(pts, t0, t1, thr = G_FULL) {
     const runs = [];
     let from = null;
     const i0 = Math.max(0, idxAt(pts, t0));
     for (let i = i0; i < pts.length; i++) {
       const [t, v] = pts[i];
-      const full = v != null && v >= G_FULL;
+      const full = v != null && v >= thr;
       const tt = Math.max(t, t0);
       if (full && from == null) from = tt;
       if (!full && from != null) {
@@ -758,6 +772,18 @@ class TechEuI3GraphCard extends HTMLElement {
     }
     if (from != null) runs.push([from, t1]);
     return runs.filter(([a, b]) => b > a);
+  }
+
+  // The boiler line without the stretches where the boiler heats the DHW tank (null = break).
+  _boilerMasked(pts, dhw) {
+    if (!dhw || !dhw.length) return pts;
+    const out = [];
+    for (const [t, v] of pts) out.push([t, valueAt(dhw, t) === 1 ? null : v]);
+    for (const [t, v] of dhw) {
+      if (v === 1) out.push([t, null]);
+      else if (v === 0) out.push([t, valueAt(pts, t)]);
+    }
+    return out.sort((a, b) => a[0] - b[0]);
   }
 
   _drawGraph() {
@@ -798,7 +824,7 @@ class TechEuI3GraphCard extends HTMLElement {
     let hi = -Infinity;
     const data = {};
     for (const s of visible) {
-      data[s.key] = inWin(hist[s.key] || []);
+      data[s.key] = inWin(s.key === 'boiler_flow' ? this._boilerMasked(hist[s.key] || [], hist[G_DHW]) : hist[s.key] || []);
       if (s.axis !== 't') continue;
       for (const [, v] of data[s.key]) {
         if (v == null) continue;
@@ -826,7 +852,16 @@ class TechEuI3GraphCard extends HTMLElement {
         svg += `<rect class="full" x="${X(a).toFixed(1)}" y="${GCH.t}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${ph}"/>`;
       }
     }
-    const statsHtml = stats.map((st) => `<div class="fs"><span class="muted">Клапан ${st.n} на 100 %</span><b>${fmtMin(st.ms)}</b></div>`).join('');
+    let statsHtml = stats.map((st) => `<div class="fs"><span class="muted">Клапан ${st.n} на 100 %</span><b>${fmtMin(st.ms)}</b></div>`).join('');
+    if (this._config[G_DHW]) {
+      // DHW: a strip along the top edge, so it does not hide the amber background.
+      const runs = this._fullRuns(hist[G_DHW] || [], t0, t1, 1);
+      for (const [a, b] of runs) {
+        svg += `<rect class="dhw" x="${X(a).toFixed(1)}" y="${GCH.t}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${G_DHW_H}"/>`;
+      }
+      const ms = runs.reduce((a, [x, y]) => a + (y - x), 0);
+      statsHtml += `<div class="fs dhw"><span class="muted">Котел гріє бак ГВП</span><b>${fmtMin(ms)}</b></div>`;
+    }
     if (statsHtml !== this._statsHtml) {
       this._statsHtml = statsHtml;
       this._el('full-stats').innerHTML = statsHtml;
@@ -903,12 +938,17 @@ class TechEuI3GraphCard extends HTMLElement {
     const off = (k) => (this._off.has(k) ? ' off' : '');
     const html =
       `<span class="ptime">${sel != null ? hhmm(new Date(sel)) : src.live ? 'Зараз' : this._endTxt()}</span>` +
-      this._series().map((s) => `<div data-line="${s.key}" class="${off(s.key)}"><span><i style="background:${s.color}"></i>${s.label}</span><b>${esc(fmt(s, valueAt(hist[s.key], t)))}</b></div>`).join('');
+      this._series().map((s) => {
+        const dhw = s.key === 'boiler_flow' && valueAt(hist[G_DHW], t) === 1;
+        const v = dhw ? 'гріє бак' : fmt(s, valueAt(hist[s.key], t));
+        return `<div data-line="${s.key}" class="${off(s.key)}"><span><i style="background:${s.color}"></i>${s.label}</span><b>${esc(v)}</b></div>`;
+      }).join('');
     if (html !== this._pinfoHtml) {
       this._pinfoHtml = html;
       this._el('pinfo').innerHTML = html;
     }
-    this._setText('phint', 'Натисни на назву, щоб сховати або показати лінію. Жовтий фон — клапан відкритий на 100 %.');
+    this._setText('phint', 'Натисни на назву, щоб сховати або показати лінію. Жовтий фон — клапан відкритий на 100 %.' +
+      (this._config[G_DHW] ? ' Синя смужка — котел гріє бак ГВП: опалення тоді тепла не отримує.' : ''));
   }
 }
 

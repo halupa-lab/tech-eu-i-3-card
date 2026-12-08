@@ -9,3 +9,5 @@ circuit1_valve: sensor.tech_rs_built_in_valve_1
 circuit2_valve: sensor.tech_rs_built_in_valve_2
 # The boiler's own flow temperature (EMS-ESP), dashed, to compare with what TECH receives.
 boiler_flow: sensor.boiler_curflowtemp
+# On while the boiler heats the DHW tank: the boiler line breaks there and a blue strip marks it.
+boiler_dhw: binary_sensor.boiler_dhw_charging

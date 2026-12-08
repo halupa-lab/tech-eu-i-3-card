@@ -22,7 +22,7 @@ The integration polls eModul every 60 seconds, so values can be up to about a mi
 
 ## What the graph card shows
 
-- Supply, the temperature of both circuits (°C, left axis) and the opening of both valves (%, right axis) for the last 1 / 3 / 6 / 12 / 24 hours. Optional `boiler_flow` adds the boiler's own flow temperature as a dashed line.
+- Supply, the temperature of both circuits (°C, left axis) and the opening of both valves (%, right axis) for the last 1 / 3 / 6 / 12 / 24 hours. Optional `boiler_flow` adds the boiler's own flow temperature as a dashed line. Optional `boiler_dhw` (a binary sensor, `on` while the boiler heats the DHW tank) breaks that line while the boiler heats the tank, because its flow sensor then reads the water going to the tank, and marks those times with a blue strip along the top and a «Котел гріє бак ГВП» total.
 - An amber background where a valve is fully open (≥ 99.5 %): the supply is too cold for that circuit. Under the graph: «Клапан N на 100 %» with the total time in the period shown.
 - ‹ › step back and forward in time (with 24 h by calendar days); tap the date to return to the live view. How far back depends on the recorder (`purge_keep_days`, 10 days by default).
 - Move the mouse or a finger over the graph to see the values at that moment; tap a name to hide or show its line. Gaps mean no data (eModul did not answer).
