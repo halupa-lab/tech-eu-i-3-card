@@ -82,29 +82,26 @@
     supply_temp: 'sensor.supply', outside_temp: 'sensor.outside', mode: 'sensor.mode',
     circuit1_temp: 'sensor.c1_temp', circuit1_setpoint: 'sensor.c1_set', circuit1_valve: 'sensor.c1_valve',
     circuit2_temp: 'sensor.c2_temp', circuit2_setpoint: 'sensor.c2_set', circuit2_valve: 'sensor.c2_valve',
-    pumps: [
-      { entity: 'binary_sensor.p1', name: 'Насос ЦО' },
-      { entity: 'binary_sensor.p2', name: 'Циркуляційний' },
-      { entity: 'binary_sensor.p3', name: 'Насос ГВП' },
-    ],
+    // Circuit pumps come from the valve sensors' `valvePump`; `pumps` is for any other pump.
+    pumps: [{ entity: 'binary_sensor.p3', name: 'Насос ГВП' }],
     heating_demand: 'binary_sensor.demand',
   };
   // Values from the working doc, 07.12.2026 20:15, plus a warm afternoon and a cloud outage.
   const SCENARIOS = {
-    'Вечір, подачі мало': { supply: 26.9, outside: -0.9, c1: 26.9, s1: 35, v1: 100, c2: 26.3, s2: 32, v2: 100, p1: 'on', p2: 'off', p3: 'off', d: 'off' },
-    'Норма': { supply: 48.2, outside: 3.4, c1: 34.8, s1: 35, v1: 42, c2: 31.9, s2: 32, v2: 37, p1: 'on', p2: 'on', p3: 'off', d: 'on' },
+    'Вечір, подачі мало': { vp1: 'on', vp2: 'off', supply: 26.9, outside: -0.9, c1: 26.9, s1: 35, v1: 100, c2: 26.3, s2: 32, v2: 100, p1: 'on', p2: 'off', p3: 'off', d: 'off' },
+    'Норма': { vp1: 'on', vp2: 'on', supply: 48.2, outside: 3.4, c1: 34.8, s1: 35, v1: 42, c2: 31.9, s2: 32, v2: 37, p1: 'on', p2: 'on', p3: 'off', d: 'on' },
     'Немає хмари': { all: 'unavailable' },
     'Тільки обов’язкове': { supply: 40.1, minimal: true },
   };
   const WIDTHS = [320, 450, 600];
 
   const hassFor = (s) => {
-    const st = (v) => ({ state: s.all || (v == null ? 'unknown' : String(v)), attributes: {} });
+    const st = (v, attributes = {}) => ({ state: s.all || (v == null ? 'unknown' : String(v)), attributes });
     const c = CONFIG;
     return { states: {
       [c.supply_temp]: st(s.supply), [c.outside_temp]: st(s.outside), [c.mode]: st('Parallel pumps'),
-      [c.circuit1_temp]: st(s.c1), [c.circuit1_setpoint]: st(s.s1), [c.circuit1_valve]: st(s.v1),
-      [c.circuit2_temp]: st(s.c2), [c.circuit2_setpoint]: st(s.s2), [c.circuit2_valve]: st(s.v2),
+      [c.circuit1_temp]: st(s.c1), [c.circuit1_setpoint]: st(s.s1), [c.circuit1_valve]: st(s.v1, s.vp1 ? { valvePump: s.vp1 } : {}),
+      [c.circuit2_temp]: st(s.c2), [c.circuit2_setpoint]: st(s.s2), [c.circuit2_valve]: st(s.v2, s.vp2 ? { valvePump: s.vp2 } : {}),
       'binary_sensor.p1': st(s.p1), 'binary_sensor.p2': st(s.p2), 'binary_sensor.p3': st(s.p3), [c.heating_demand]: st(s.d),
     } };
   };

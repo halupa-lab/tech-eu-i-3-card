@@ -7,8 +7,8 @@ One JavaScript file, no build step, no dependencies. **Read-only:** the card nev
 ## What the card shows
 
 - Supply temperature from the boiler (CH sensor), the controller's operating mode, and the outside temperature.
-- Two circuits side by side (stacked when the card is narrow): temperature after the valve, setpoint, valve opening % as a bar. At 100 % the bar turns amber. When the supply itself is lower than a circuit's setpoint, the block says by how much: the valve cannot make up for it.
-- Pumps (as many as you list, with your names) and the heating demand contact: «увімк.» / «вимк.» as eModul reports them (`on` / `off`).
+- Two circuits side by side (stacked when the card is narrow): temperature after the valve, setpoint, valve opening % as a bar. At 100 % the bar turns amber. Next to the circuit name: its pump, green «працює» or grey «стоїть», from the `valvePump` attribute the integration puts on the valve sensor (or from `circuitN_pump` if set). When the supply itself is lower than a circuit's setpoint, the block says by how much: the valve cannot make up for it.
+- Other pumps (as many as you list, with your names) and the heating demand contact: «увімк.» / «вимк.» as eModul reports them (`on` / `off`).
 - «Немає даних від TECH (eModul)» when the supply sensor is unavailable (the integration could not reach the cloud); the values below are faded.
 - `unavailable` / `unknown` / missing values are shown as «—», never as 0. Return temperature sensors are not used (the EU-i-3 Plus reports −203 °C without a return sensor).
 - Light and dark theme follow the Home Assistant theme.
@@ -36,11 +36,10 @@ circuit2_name: Контур 2
 circuit2_temp: sensor.xxx
 circuit2_setpoint: sensor.xxx
 circuit2_valve: sensor.xxx
-pumps:
-  - entity: binary_sensor.xxx  # CH pump
-    name: Насос ЦО
-  - entity: binary_sensor.xxx  # Circulation pump
-    name: Циркуляційний
+# circuit1_pump / circuit2_pump: optional binary sensors; without them the pump comes from the valve sensor
+pumps:                         # optional: other pumps, one chip each
+  - entity: binary_sensor.xxx
+    name: Насос ГВП
 heating_demand: binary_sensor.xxx  # Need for heating
 ```
 

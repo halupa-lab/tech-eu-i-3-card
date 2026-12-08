@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.1.0';
+const CARD_VERSION = '0.2.0';
 const CARD_TAG = 'tech-eu-i-3-card';
 
 const NA = '—';
@@ -53,10 +53,14 @@ const STYLES = `
   @container (max-width: 360px) { .blocks { grid-template-columns: 1fr; } }
   .block { --c: #ff7043; border: 1px solid var(--divider-color, #ddd); border-radius: 12px; padding: 10px 12px; min-width: 0; }
   .block-head { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; color: var(--c); --mdc-icon-size: 18px; }
-  .block-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .block-head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .big { font-size: 1.8rem; font-weight: 700; line-height: 1.2; margin: 4px 0 2px; padding: 0 2px; display: inline-block; }
   .line { font-size: 0.85rem; padding: 1px 2px; display: inline-block; }
   .lines { display: flex; flex-direction: column; align-items: flex-start; }
+  /* Pump of the circuit, right of the name: green «насос» when it runs, grey when it stands. */
+  .pump { flex: none; display: flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 10px; font-weight: 600;
+    color: var(--disabled-text-color, #888); --mdc-icon-size: 16px; }
+  .pump.on { color: #43a047; background: color-mix(in srgb, #43a047 15%, transparent); }
   .short { color: #f5a400; }
   .short:empty { display: none; }
 
@@ -158,6 +162,15 @@ class TechEuI3Card extends HTMLElement {
     return list;
   }
 
+  // Pump of circuit n: `circuitN_pump` (a binary sensor) if set, else the `valvePump` attribute
+  // ("on" / "off") that tech-controllers puts on the valve opening sensor. null = unknown, badge hidden.
+  _pump(n) {
+    if (this._config[`circuit${n}_pump`]) return this._bool(`circuit${n}_pump`);
+    const st = this._st(`circuit${n}_valve`);
+    const a = st && st.attributes.valvePump;
+    return a === 'on' ? true : a === 'off' ? false : null;
+  }
+
   // ---------- DOM ----------
 
   _el(id) {
@@ -182,7 +195,8 @@ class TechEuI3Card extends HTMLElement {
   _circuitHtml(n) {
     return `
       <div class="block" id="c${n}">
-        <div class="block-head"><ha-icon icon="mdi:heating-coil"></ha-icon><span id="c${n}-name"></span></div>
+        <div class="block-head"><ha-icon icon="mdi:heating-coil"></ha-icon><span class="name" id="c${n}-name"></span>
+          <span class="pump" id="c${n}-pump" hidden><ha-icon icon="mdi:pump"></ha-icon><span id="c${n}-pump-v"></span></span></div>
         <div class="big num" id="c${n}-temp" data-key="circuit${n}_temp">${NA}</div>
         <div class="lines">
           <span class="line muted num" id="c${n}-set" data-key="circuit${n}_setpoint">задано ${NA}</span>
@@ -248,6 +262,15 @@ class TechEuI3Card extends HTMLElement {
     for (const n of CIRCUITS) {
       this._el(`c${n}`).hidden = !['temp', 'setpoint', 'valve'].some((k) => this._config[`circuit${n}_${k}`]);
     }
+    // Pump badge opens the pump sensor if one is set, else the valve sensor that carries `valvePump`.
+    for (const n of CIRCUITS) {
+      const id = this._config[`circuit${n}_pump`] || this._config[`circuit${n}_valve`];
+      const el = this._el(`c${n}-pump`);
+      if (!id) continue;
+      el.dataset.entity = id;
+      el.tabIndex = 0;
+      el.setAttribute('role', 'button');
+    }
     // Pumps (any number, named in YAML) and the heating demand contact, one chip each.
     const chips = this._el('chips');
     for (const [i, c] of this._chips().entries()) {
@@ -301,6 +324,11 @@ class TechEuI3Card extends HTMLElement {
       const w = `${v == null ? 0 : Math.max(0, Math.min(100, v))}%`;
       if (bar.style.width !== w) bar.style.width = w;
       this._setClass(`c${n}-valve`, 'full', v != null && v >= 99.5);
+      const pump = this._pump(n);
+      const pumpEl = this._el(`c${n}-pump`);
+      if (pumpEl.hidden !== (pump == null)) pumpEl.hidden = pump == null;
+      this._setClass(`c${n}-pump`, 'on', pump === true);
+      this._setText(`c${n}-pump-v`, pump ? 'працює' : 'стоїть');
     }
 
     // Contacts are binary sensors of device class "opening": `on` is what eModul shows as ON.

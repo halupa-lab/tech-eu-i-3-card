@@ -1,20 +1,20 @@
-# Example card YAML: TECH EU-i-3 Plus through tech-controllers v3.1.0, device «Tech RS» in the area «Kotelnia»
-# (Home Assistant puts the area in front of the entity IDs). Only `supply_temp` is required.
+# Example card YAML: TECH EU-i-3 Plus through tech-controllers v3.1.0, device «Tech RS».
+# The outside sensor was renamed in Home Assistant («Температура на дворі»), hence its entity ID.
+# Only `supply_temp` is required.
 type: custom:tech-eu-i-3-card
-supply_temp: sensor.kotelnia_tech_rs_ch_sensor_temperature
-outside_temp: sensor.kotelnia_tech_rs_external_temperature_temperature
-mode: sensor.kotelnia_tech_rs_operating_mode
+title: Тепла підлога (TECH)
+supply_temp: sensor.tech_rs_ch_sensor_temperature
+outside_temp: sensor.tech_outside_temperature_5_min  # 5-minute average, tech-eu-i-3-packages
+mode: sensor.tech_rs_operating_mode
 circuit1_name: Контур 1
-circuit1_temp: sensor.kotelnia_tech_rs_built_in_valve_1_temperature
-circuit1_setpoint: sensor.kotelnia_tech_rs_built_in_valve_1_set_temp
-circuit1_valve: sensor.kotelnia_tech_rs_built_in_valve_1
+circuit1_temp: sensor.tech_rs_built_in_valve_1_temperature
+circuit1_setpoint: sensor.tech_rs_built_in_valve_1_set_temp
+circuit1_valve: sensor.tech_rs_built_in_valve_1
 circuit2_name: Контур 2
-circuit2_temp: sensor.kotelnia_tech_rs_built_in_valve_2_temperature
-circuit2_setpoint: sensor.kotelnia_tech_rs_built_in_valve_2_set_temp
-circuit2_valve: sensor.kotelnia_tech_rs_built_in_valve_2
-pumps:
-  - entity: binary_sensor.kotelnia_tech_rs_ch_pump
-    name: Насос ЦО
-  - entity: binary_sensor.kotelnia_tech_rs_circulation_pump
-    name: Циркуляційний
-heating_demand: binary_sensor.kotelnia_tech_rs_need_for_heating
+circuit2_temp: sensor.tech_rs_built_in_valve_2_temperature
+circuit2_setpoint: sensor.tech_rs_built_in_valve_2_set_temp
+circuit2_valve: sensor.tech_rs_built_in_valve_2
+# Pump of each circuit: from the valve sensors' `valvePump` attribute, or from the package sensors:
+circuit1_pump: binary_sensor.tech_kontur_1_nasos
+circuit2_pump: binary_sensor.tech_kontur_2_nasos
+heating_demand: binary_sensor.tech_rs_need_for_heating
