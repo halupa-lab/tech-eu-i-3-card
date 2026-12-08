@@ -1,5 +1,10 @@
 # TECH EU-i-3 Card
 
+Two Home Assistant cards in one file:
+
+- **TECH EU-i-3 Card** (`custom:tech-eu-i-3-card`): what the controller does now.
+- **TECH EU-i-3 Graph Card** (`custom:tech-eu-i-3-graph-card`): the graph of the last hours, and how long each valve stood fully open.
+
 A Home Assistant card for the TECH EU-i-3 Plus underfloor heating controller, read through the [tech-controllers](https://github.com/mariusz-ostoja-swierczynski/tech-controllers) integration (eModul cloud). Every entity comes from the card YAML.
 
 One JavaScript file, no build step, no dependencies. **Read-only:** the card never calls services and never shows controls. Clicking an item opens the standard Home Assistant dialog of its entity (history), nothing else.
@@ -14,6 +19,16 @@ One JavaScript file, no build step, no dependencies. **Read-only:** the card nev
 - Light and dark theme follow the Home Assistant theme.
 
 The integration polls eModul every 60 seconds, so values can be up to about a minute old.
+
+## What the graph card shows
+
+- Supply, the temperature of both circuits (°C, left axis) and the opening of both valves (%, right axis) for the last 1 / 3 / 6 / 12 / 24 hours. Optional `boiler_flow` adds the boiler's own flow temperature as a dashed line.
+- An amber background where a valve is fully open (≥ 99.5 %): the supply is too cold for that circuit. Under the graph: «Клапан N на 100 %» with the total time in the period shown.
+- ‹ › step back and forward in time (with 24 h by calendar days); tap the date to return to the live view. How far back depends on the recorder (`purge_keep_days`, 10 days by default).
+- Move the mouse or a finger over the graph to see the values at that moment; tap a name to hide or show its line. Gaps mean no data (eModul did not answer).
+- The integration polls eModul every 60 seconds and HA stores a value only when it changes, so the graph is about one minute fine at best.
+
+Same keys as the main card, so the YAML can be copied; only the keys of the lines are used. Example: [examples/tech-eu-i-3-plus-graph.yaml](examples/tech-eu-i-3-plus-graph.yaml).
 
 ## Install (HACS)
 

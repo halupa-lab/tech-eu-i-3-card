@@ -1,0 +1,11 @@
+# Example graph card YAML: the same keys as the main card (copy them), the lines are drawn for the keys set.
+type: custom:tech-eu-i-3-graph-card
+title: Тепла підлога — графік
+graph_hours: 24
+supply_temp: sensor.tech_rs_ch_sensor_temperature
+circuit1_temp: sensor.tech_rs_built_in_valve_1_temperature
+circuit2_temp: sensor.tech_rs_built_in_valve_2_temperature
+circuit1_valve: sensor.tech_rs_built_in_valve_1
+circuit2_valve: sensor.tech_rs_built_in_valve_2
+# The boiler's own flow temperature (EMS-ESP), dashed, to compare with what TECH receives.
+boiler_flow: sensor.boiler_curflowtemp

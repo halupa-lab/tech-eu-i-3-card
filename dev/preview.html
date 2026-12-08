@@ -95,10 +95,46 @@
   };
   const WIDTHS = [320, 450, 600];
 
+  // Fake 24 h history for the graph card: the supply dips to ~27 °C in the morning (the boiler heats
+  // the DHW tank), the valves open to 100 % and stay there until the supply recovers.
+  let historyMode = 'ok';
+  const genHistory = (msg) => {
+    const t0 = Date.parse(msg.start_time) / 1000;
+    const t1 = Date.parse(msg.end_time) / 1000;
+    const out = {};
+    const at = (t) => {
+      const h = new Date(t * 1000).getHours() + new Date(t * 1000).getMinutes() / 60;
+      const dip = (h >= 5.5 && h < 8) || (h >= 18 && h < 19.2);
+      const supply = dip ? 26 + Math.sin(t / 900) : 62 + 6 * Math.sin(t / 2400);
+      const c1 = dip ? supply - 0.3 : 35 + 0.6 * Math.sin(t / 700);
+      const c2 = dip ? supply - 0.8 : 32 + 0.5 * Math.sin(t / 800);
+      const v1 = dip ? 100 : Math.max(20, Math.min(100, 40 + 15 * Math.sin(t / 1300)));
+      const v2 = dip ? 100 : Math.max(15, Math.min(100, 35 + 12 * Math.sin(t / 1500)));
+      return { supply, c1, c2, v1, v2, boiler: dip ? 80 : supply + 2 };
+    };
+    const map = { [CONFIG.supply_temp]: 'supply', [CONFIG.circuit1_temp]: 'c1', [CONFIG.circuit2_temp]: 'c2',
+      [CONFIG.circuit1_valve]: 'v1', [CONFIG.circuit2_valve]: 'v2', 'sensor.boiler_flow': 'boiler' };
+    for (const id of msg.entity_ids) {
+      const pts = [];
+      for (let t = t0; t <= t1; t += 120) {
+        if (t > t1 - 6 * 3600 && t < t1 - 5.5 * 3600) { if (!pts.length || pts[pts.length - 1].s !== 'unavailable') pts.push({ s: 'unavailable', lu: t }); continue; } // a cloud gap
+        const v = at(t)[map[id]];
+        const r = id.includes('valve') ? Math.round(v) : Math.round(v * 10) / 10;
+        if (!pts.length || pts[pts.length - 1].s !== String(r)) pts.push({ s: String(r), lu: t });
+      }
+      out[id] = pts;
+    }
+    return out;
+  };
+  const callWS = (msg) => {
+    if (historyMode === 'fail') return Promise.reject({ code: 'unknown_command', message: 'stub' });
+    return new Promise((r) => setTimeout(() => r(genHistory(msg)), 200));
+  };
+
   const hassFor = (s) => {
     const st = (v, attributes = {}) => ({ state: s.all || (v == null ? 'unknown' : String(v)), attributes });
     const c = CONFIG;
-    return { states: {
+    return { callWS, states: {
       [c.supply_temp]: st(s.supply), [c.outside_temp]: st(s.outside), [c.mode]: st('Parallel pumps'),
       [c.circuit1_temp]: st(s.c1), [c.circuit1_setpoint]: st(s.s1), [c.circuit1_valve]: st(s.v1, s.vp1 ? { valvePump: s.vp1 } : {}),
       [c.circuit2_temp]: st(s.c2), [c.circuit2_setpoint]: st(s.s2), [c.circuit2_valve]: st(s.v2, s.vp2 ? { valvePump: s.vp2 } : {}),
@@ -110,7 +146,9 @@
   const label = document.createElement('small');
   const col = document.createElement('div');
   const card = document.createElement('tech-eu-i-3-card');
-  col.append(label, card);
+  const graph = document.createElement('tech-eu-i-3-graph-card');
+  graph.style.cssText = 'display:block;margin-top:8px';
+  col.append(label, card, graph);
   cardsEl.append(col);
   const setWidth = (w) => {
     col.style.width = `${w}px`;
@@ -127,6 +165,9 @@
     const s = SCENARIOS[name];
     card.setConfig(s.minimal ? { type: CONFIG.type, supply_temp: CONFIG.supply_temp } : CONFIG);
     card.hass = hassFor(s);
+    historyMode = s.all ? 'fail' : 'ok';
+    graph.setConfig({ ...CONFIG, type: 'custom:tech-eu-i-3-graph-card', boiler_flow: 'sensor.boiler_flow' });
+    graph.hass = hassFor(s);
   };
   document.addEventListener('hass-more-info', (e) => console.info('hass-more-info', e.detail.entityId));
   for (const name of Object.keys(SCENARIOS)) {
