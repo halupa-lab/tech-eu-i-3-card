@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.4.0';
+const CARD_VERSION = '0.4.1';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -1013,11 +1013,15 @@ const R_STYLES = `
   .legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: baseline; }
   .room { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider-color, #ddd); }
   .room:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+  /* The header must not change size while the cursor moves: values have a fixed width, and the
+     second line never wraps (it is cut with «…» instead). */
   .rhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 0.85rem; }
   .rname { font-weight: 600; font-size: 0.95rem; cursor: pointer; margin-right: auto; }
-  .rhead b { font-variant-numeric: tabular-nums; }
-  .rhead i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-  .rnote { font-size: 0.75rem; }
+  .rhead b, .rsub b { font-variant-numeric: tabular-nums; display: inline-block; min-width: 4.3em; text-align: right; }
+  .rhead i, .rsub i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .rsub { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em; color: var(--secondary-text-color); }
+  .rsub > span { margin-right: 12px; }
+  .rsub .mode { display: inline-block; min-width: 4.2em; }
   .warn { color: #f5a400; }
   .rstats { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.75rem; color: var(--secondary-text-color); }
   .rstats b { color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
@@ -1171,6 +1175,7 @@ class TechEuI3RoomsCard extends HTMLElement {
           <div class="rooms" id="rooms">${this._rooms.map((r) => `
             <div class="room">
               <div class="rhead" id="rh${r.i}"></div>
+              <div class="rsub" id="rsub${r.i}"></div>
               <svg class="chart" id="ch${r.i}" data-i="${r.i}"></svg>
               <div class="rstats" id="rs${r.i}"></div>
             </div>`).join('')}</div>
@@ -1515,12 +1520,15 @@ class TechEuI3RoomsCard extends HTMLElement {
       r.also.forEach((a, k) => {
         html += item(R_ALSO[k % R_ALSO.length], a.name || a.entity, fmtUnit(valueAt(hist[a.entity], t), '°C'), a.entity);
       });
+      this._setHtml(this._el(`rh${r.i}`), html);
+      // Second line: planned mode, circuit water, what else is going on. Never wraps.
+      let sub = '';
       if (r.comfort != null) {
         const comfort = this._inRuns(v.comfortRuns, t);
-        html += `<span class="muted">${comfort ? 'комфорт' : 'еко'} <b>${fmtNum(comfort ? r.comfort : r.eco)} °C</b></span>`;
+        sub += `<span><span class="mode">${comfort ? 'комфорт' : 'еко'}</span><b>${fmtNum(comfort ? r.comfort : r.eco)} °C</b></span>`;
       }
       const cKey = r.circuit ? c[`circuit${r.circuit}_temp`] : null;
-      if (cKey) html += item(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey);
+      if (cKey) sub += item(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey);
       const notes = [];
       if (dhw) notes.push('котел гріє бак');
       const pKey = r.circuit ? c[`circuit${r.circuit}_pump`] : null;
@@ -1529,8 +1537,8 @@ class TechEuI3RoomsCard extends HTMLElement {
       if (r.schedule_from) notes.push(`розклад: ${r.schedule_from}`);
       const bat = r.battery && this._hass.states[r.battery] ? parseNum(this._hass.states[r.battery].state) : null;
       if (bat != null && bat < R_LOW_BATTERY) notes.push(`<span class="warn">батарея ${Math.round(bat)} %</span>`);
-      if (notes.length) html += `<span class="rnote muted">${notes.map((n) => (n.startsWith('<span') ? n : esc(n))).join(' · ')}</span>`;
-      this._setHtml(this._el(`rh${r.i}`), html);
+      if (notes.length) sub += `<span>${notes.map((n) => (n.startsWith('<span') ? n : esc(n))).join(' · ')}</span>`;
+      this._setHtml(this._el(`rsub${r.i}`), sub);
     }
   }
 }
