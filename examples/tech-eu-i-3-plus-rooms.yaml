@@ -12,18 +12,20 @@ circuit2_pump: binary_sensor.tech_kontur_2_nasos
 # Blue strip while the boiler heats the DHW tank.
 boiler_dhw: binary_sensor.boiler_dhw_charging
 rooms:
-  - name: Спальня Л/І
-    temp: sensor.termometr_spalnia_l_i_antresol_temperatura
-    label: антресоль
-    temp2: sensor.termometr_spalnia_l_i_temperatura
-    label2: бар
-    battery: sensor.termometr_spalnia_l_i_antresol_batareia
-    circuit: 1
-    comfort: 21
+  # No thermostat and no actuator: no setpoint line.
+  - name: Кухня
+    temp: sensor.termometr_kukhnia_temperatura
+    battery: sensor.termometr_kukhnia_batareia
+    circuit: 2
+  - name: Вітальня
+    temp: sensor.termometr_vitalnia_temperatura
+    battery: sensor.termometr_vitalnia_batareia
+    circuit: 2
+    comfort: 22
     eco: 19
     schedule:
-      mon-fri: ["06:00-09:00", "18:00-21:00"]
-      sat-sun: ["06:00-21:00"]
+      mon-fri: ["06:00-08:00", "18:00-22:00"]
+      sat-sun: ["07:00-22:00"]
   - name: Спальня А/О
     temp: sensor.termometr_spalnia_a_o_temperatura
     battery: sensor.termometr_spalnia_a_o_batareia
@@ -41,20 +43,18 @@ rooms:
     schedule_from: Спальня Л/І
     heater: switch.towel_warmer_2nd
     heater_name: рушникосушка
-  - name: Вітальня
-    temp: sensor.termometr_vitalnia_temperatura
-    battery: sensor.termometr_vitalnia_batareia
-    circuit: 2
-    comfort: 22
+  - name: Спальня Л/І
+    temp: sensor.termometr_spalnia_l_i_antresol_temperatura
+    label: антресоль
+    temp2: sensor.termometr_spalnia_l_i_temperatura
+    label2: бар
+    battery: sensor.termometr_spalnia_l_i_antresol_batareia
+    circuit: 1
+    comfort: 21
     eco: 19
     schedule:
-      mon-fri: ["06:00-08:00", "18:00-22:00"]
-      sat-sun: ["07:00-22:00"]
-  # No thermostat and no actuator: no setpoint line.
-  - name: Кухня
-    temp: sensor.termometr_kukhnia_temperatura
-    battery: sensor.termometr_kukhnia_batareia
-    circuit: 2
+      mon-fri: ["06:00-09:00", "18:00-21:00"]
+      sat-sun: ["06:00-21:00"]
   # No floor loop: warmed from the living room up the stairs.
   - name: Мансарда
     temp: sensor.termometr_mansarda_temperatura

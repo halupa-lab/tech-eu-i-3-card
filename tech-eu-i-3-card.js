@@ -1019,7 +1019,7 @@ const R_STYLES = `
   .rname { font-weight: 600; font-size: 0.95rem; cursor: pointer; margin-right: auto; }
   .rhead b, .rsub b { font-variant-numeric: tabular-nums; display: inline-block; min-width: 4.3em; text-align: right; }
   .rhead i, .rsub i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-  .rsub { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em; color: var(--secondary-text-color); }
+  .rsub { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.5em; line-height: 1.5em; color: var(--secondary-text-color); }
   .rsub > span { margin-right: 12px; }
   .rsub .mode { display: inline-block; min-width: 4.2em; }
   .warn { color: #f5a400; }
