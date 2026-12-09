@@ -1,9 +1,10 @@
 # TECH EU-i-3 Card
 
-Two Home Assistant cards in one file:
+Three Home Assistant cards in one file:
 
 - **TECH EU-i-3 Card** (`custom:tech-eu-i-3-card`): what the controller does now.
 - **TECH EU-i-3 Graph Card** (`custom:tech-eu-i-3-graph-card`): the graph of the last hours, and how long each valve stood fully open.
+- **TECH EU-i-3 Rooms Card** (`custom:tech-eu-i-3-rooms-card`): room temperatures against the comfort/eco schedule of each room's thermostat.
 
 A Home Assistant card for the TECH EU-i-3 Plus underfloor heating controller, read through the [tech-controllers](https://github.com/mariusz-ostoja-swierczynski/tech-controllers) integration (eModul cloud). Every entity comes from the card YAML.
 
@@ -29,6 +30,20 @@ The integration polls eModul every 60 seconds, so values can be up to about a mi
 - The integration polls eModul every 60 seconds and HA stores a value only when it changes, so the graph is about one minute fine at best.
 
 Same keys as the main card, so the YAML can be copied; only the keys of the lines are used. Example: [examples/tech-eu-i-3-plus-graph.yaml](examples/tech-eu-i-3-plus-graph.yaml).
+
+## What the rooms card shows
+
+For rooms whose thermostats are not in Home Assistant (for example DEVIreg Touch): you type each room's comfort and eco temperatures and its weekly comfort periods into the card YAML, and the card draws, one small chart per room:
+
+- the room temperature from any sensor (green), optionally a second sensor in the same room (`temp2`) and other rooms for comparison (`also`, thin lines);
+- the planned setpoint as a dashed line and the comfort periods as a light orange background; the rest of the time is eco;
+- the water temperature of the room's circuit after the valve (`circuit: 1` or `2`, right axis);
+- strips along the top: the boiler heats the DHW tank (`boiler_dhw`, blue), the circuit pump stands (`circuit1_pump` / `circuit2_pump`, grey), an extra heater is on (`heater`, orange: a switch, a climate, or a power sensor above 5 W);
+- under each chart: min and max in the period, and how long the room was more than 0.5 °C below the planned setpoint.
+
+The schedule is what you typed, not what the thermostat really did: if you change it on the thermostat, change it in the YAML too. A room without its own thermostat can take another room's schedule with `schedule_from: <room name>`. A room without `comfort` / `eco` / `schedule` is drawn without a setpoint. `battery` (optional) shows a warning next to the room name below 20 %.
+
+Schedule keys: `mon` … `sun`, or a range like `mon-fri` or `sat-sun`; each value is a list of `"HH:MM-HH:MM"` comfort periods (a period may cross midnight, like `"22:00-06:00"`). Time navigation, ranges and the cursor work as in the graph card, and the cursor moves across all rooms at once. Example: [examples/tech-eu-i-3-plus-rooms.yaml](examples/tech-eu-i-3-plus-rooms.yaml).
 
 ## Install (HACS)
 

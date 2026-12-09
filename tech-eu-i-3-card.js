@@ -4,9 +4,10 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.3.1';
+const CARD_VERSION = '0.4.0';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
+const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
 
 const NA = '—';
 const CIRCUITS = [1, 2];
@@ -952,12 +953,598 @@ class TechEuI3GraphCard extends HTMLElement {
   }
 }
 
+// ---------- rooms card ----------
+
+// Room temperatures (any sensor, e.g. SONOFF SNZB-02D) against the comfort/eco schedule typed into
+// the card YAML (the thermostats are not in HA), with the circuit's water temperature after the
+// valve, the times the circuit pump stood, the boiler heating the DHW tank and an extra heater.
+// The schedule is the PLANNED one: the card cannot see what the thermostat really does.
+const R_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const R_COLORS = { temp: '#66bb6a', temp2: '#26c6da', c1: '#ffb300', c2: '#ab47bc', dhw: '#29b6f6', pump: '#9e9e9e', heater: '#ff7043' };
+const R_ALSO = ['#8d6e63', '#5c6bc0', '#ec407a', '#78909c'];
+const R_STRIP = 4; // px per status strip
+const RCH = { h: 128, l: 32, r: 34, t: 2, b: 18 };
+const R_BELOW = 0.5; // °C under the setpoint that counts as "not warm enough"
+const R_LOW_BATTERY = 20;
+
+const rMin = (hm) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm).trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+// { mon: ["06:00-09:00", ...], "mon-fri": [...] } -> 7 lists (Sunday first) of [startMin, endMin].
+const rCompile = (schedule) => {
+  const days = R_DAYS.map(() => []);
+  for (const [key, periods] of Object.entries(schedule || {})) {
+    const [a, b] = key.toLowerCase().split('-');
+    const i0 = R_DAYS.indexOf(a);
+    const i1 = b ? R_DAYS.indexOf(b) : i0;
+    if (i0 < 0 || i1 < 0) continue;
+    const idx = [];
+    for (let i = i0; ; i = (i + 1) % 7) {
+      idx.push(i);
+      if (i === i1) break;
+    }
+    for (const p of Array.isArray(periods) ? periods : [periods]) {
+      const [s, e] = String(p).split('-').map(rMin);
+      if (s == null || e == null) continue;
+      for (const i of idx) days[i].push([s, e > s ? e : e + 1440]);
+    }
+  }
+  return days;
+};
+
+const rConv = (s) => {
+  if (s === 'on' || s === 'heat' || s === 'heating') return 1;
+  if (s === 'off' || s === 'idle') return 0;
+  const v = parseFloat(s);
+  return Number.isFinite(v) ? (v > 5 ? 1 : 0) : null; // a power sensor: above 5 W = heating
+};
+
+const R_STYLES = `
+  :host { display: block; height: 100%; }
+  ha-card { display: block; height: 100%; box-sizing: border-box; padding: 16px; container-type: inline-size; color: var(--primary-text-color); }
+  .title { font-size: 1.15rem; font-weight: 600; margin-bottom: 8px; }
+  .title:empty { display: none; }
+  .muted { color: var(--secondary-text-color); }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.85rem; margin-bottom: 4px; }
+  .head .ptime { color: var(--primary-color); font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.75rem; color: var(--secondary-text-color); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: baseline; }
+  .room { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider-color, #ddd); }
+  .room:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+  .rhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 0.85rem; }
+  .rname { font-weight: 600; font-size: 0.95rem; cursor: pointer; margin-right: auto; }
+  .rhead b { font-variant-numeric: tabular-nums; }
+  .rhead i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .rnote { font-size: 0.75rem; }
+  .warn { color: #f5a400; }
+  .rstats { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.75rem; color: var(--secondary-text-color); }
+  .rstats b { color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+  svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  svg.chart text { fill: var(--secondary-text-color); font-size: 10px; font-family: inherit; }
+  svg.chart .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
+  svg.chart .tick { stroke-dasharray: 2 4; }
+  svg.chart .comfort { fill: #ff7043; opacity: 0.1; }
+  svg.chart .set { stroke: var(--secondary-text-color); stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
+  svg.chart .cursor { stroke: var(--primary-color); stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .graph-msg { text-align: center; font-size: 0.85rem; padding: 24px 0; }
+  .graph-msg:empty { display: none; }
+  .loading .rooms { opacity: 0.35; transition: opacity 0.2s; }
+  .graph-bottom { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .ranges { display: flex; gap: 6px; width: 100%; }
+  .ranges button { flex: 1 1 0; min-width: 0; white-space: nowrap; font: inherit; font-size: 0.8rem; padding: 4px 2px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--divider-color, #ddd); background: none; color: var(--primary-text-color); }
+  .ranges button.on { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .nav { display: flex; align-items: center; gap: 6px; width: 100%; }
+  .nav button { font: inherit; background: none; border: none; color: var(--primary-text-color); cursor: pointer;
+    padding: 4px; border-radius: 8px; display: flex; align-items: center; justify-content: center; --mdc-icon-size: 24px; }
+  .nav button:disabled { color: var(--disabled-text-color, #888); cursor: default; }
+  .nav .nav-label { flex: 1; font-weight: 600; font-size: 0.95rem; }
+`;
+
+class TechEuI3RoomsCard extends HTMLElement {
+  setConfig(config) {
+    const rooms = Array.isArray(config.rooms) ? config.rooms : [];
+    if (!rooms.length || rooms.some((r) => !r || typeof r.temp !== 'string' || !r.temp)) {
+      throw new Error(`${ROOMS_TAG}: set "rooms", each with "name" and "temp" (an entity ID)`);
+    }
+    this._config = { title: 'Кімнати', graph_hours: 24, ...config };
+    const byName = Object.fromEntries(rooms.map((r) => [r.name, r]));
+    // A room heated from another room's thermostat takes that room's comfort/eco and schedule.
+    this._rooms = rooms.map((r, i) => {
+      const src = r.schedule_from ? byName[r.schedule_from] || {} : r;
+      const hasSchedule = src.schedule && src.comfort != null && src.eco != null;
+      return {
+        ...r,
+        i,
+        name: r.name || `Кімната ${i + 1}`,
+        circuit: CIRCUITS.includes(Number(r.circuit)) ? Number(r.circuit) : null,
+        comfort: hasSchedule ? Number(src.comfort) : null,
+        eco: hasSchedule ? Number(src.eco) : null,
+        days: hasSchedule ? rCompile(src.schedule) : null,
+        also: Array.isArray(r.also) ? r.also.filter((a) => a && a.entity) : [],
+      };
+    });
+    this._hist = null;
+    this._histAt = 0;
+    this._drawnAt = 0;
+    this._graphError = false;
+    this._loading = false;
+    this._gen = (this._gen || 0) + 1;
+    const h = Number(this._config.graph_hours);
+    this._hours = G_RANGES.includes(h) ? h : G_RANGES.find((x) => x >= h) || G_HISTORY_HOURS;
+    this._selT = null;
+    this._geo = null;
+    this._end = null;
+    this._past = null;
+    this._built = false;
+    if (this._hass) this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._config) this._render();
+  }
+
+  getCardSize() {
+    return 3 + 3 * (this._rooms ? this._rooms.length : 1);
+  }
+
+  getGridOptions() {
+    return { columns: 12, rows: 'auto', min_columns: 6 };
+  }
+
+  static getStubConfig() {
+    return { rooms: [{ name: 'Кімната', temp: '' }] };
+  }
+
+  _el(id) {
+    return this.shadowRoot.getElementById(id);
+  }
+
+  _setText(id, text) {
+    const el = this._el(id);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  _setHtml(el, html) {
+    if (el && el._html !== html) {
+      el._html = html;
+      el.innerHTML = html;
+    }
+  }
+
+  // History keys: room temperatures, extra lines, heaters, circuit temperatures and pumps, DHW.
+  _ids() {
+    const c = this._config;
+    const ids = new Set();
+    for (const r of this._rooms) {
+      ids.add(r.temp);
+      if (r.temp2) ids.add(r.temp2);
+      if (r.heater) ids.add(r.heater);
+      for (const a of r.also) ids.add(a.entity);
+    }
+    for (const n of CIRCUITS) {
+      if (c[`circuit${n}_temp`]) ids.add(c[`circuit${n}_temp`]);
+      if (c[`circuit${n}_pump`]) ids.add(c[`circuit${n}_pump`]);
+    }
+    if (c.boiler_dhw) ids.add(c.boiler_dhw);
+    return [...ids];
+  }
+
+  // Binary entities (pumps, DHW, heaters) become 1/0; everything else a number.
+  _isBinary(id) {
+    const c = this._config;
+    return id === c.boiler_dhw || id === c.circuit1_pump || id === c.circuit2_pump || this._rooms.some((r) => r.heater === id);
+  }
+
+  _conv(id, s) {
+    return this._isBinary(id) ? rConv(s) : parseNum(s);
+  }
+
+  _render() {
+    if (!this._built) this._build();
+    this._update();
+  }
+
+  _build() {
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    const c = this._config;
+    const legend = [
+      [R_COLORS.temp, 'у кімнаті'],
+      ['var(--secondary-text-color)', 'задано (пунктир)'],
+      ['rgba(255,112,67,0.35)', 'комфорт (фон)'],
+      [R_COLORS.c1, 'вода контуру після клапана (права шкала)'],
+      ...(c.boiler_dhw ? [[R_COLORS.dhw, 'котел гріє бак']] : []),
+      ...(c.circuit1_pump || c.circuit2_pump ? [[R_COLORS.pump, 'насос контуру стоїть']] : []),
+      ...(this._rooms.some((r) => r.heater) ? [[R_COLORS.heater, 'дод. обігрів']] : []),
+    ];
+    this.shadowRoot.innerHTML = `
+      <style>${R_STYLES}</style>
+      <ha-card>
+        <div class="title" id="title"></div>
+        <div id="graph">
+          <div class="head"><span class="ptime" id="ptime"></span><span class="muted" id="hint">Розклад — з YAML картки, не з термостата</span></div>
+          <div class="legend">${legend.map(([col, t]) => `<span><i style="background:${col}"></i>${esc(t)}</span>`).join('')}</div>
+          <div class="graph-msg muted" id="graph-msg">Завантаження історії…</div>
+          <div class="rooms" id="rooms">${this._rooms.map((r) => `
+            <div class="room">
+              <div class="rhead" id="rh${r.i}"></div>
+              <svg class="chart" id="ch${r.i}" data-i="${r.i}"></svg>
+              <div class="rstats" id="rs${r.i}"></div>
+            </div>`).join('')}</div>
+          <div class="graph-bottom">
+            <div class="nav">
+              <button id="nav-prev" aria-label="Назад"><ha-icon icon="mdi:chevron-left"></ha-icon></button>
+              <button id="nav-label" class="nav-label"></button>
+              <button id="nav-next" aria-label="Вперед"><ha-icon icon="mdi:chevron-right"></ha-icon></button>
+            </div>
+            <div class="ranges" id="ranges"></div>
+          </div>
+        </div>
+      </ha-card>`;
+    this._el('title').textContent = c.title || '';
+    this._el('ranges').innerHTML = G_RANGES.map((h) => `<button data-h="${h}">${h} год</button>`).join('');
+    const box = this._el('rooms');
+    if (this._ro) this._ro.disconnect();
+    if (window.ResizeObserver) {
+      this._ro = new ResizeObserver(() => {
+        const w = Math.round(box.clientWidth);
+        if (w > 0 && w !== this._cw) {
+          this._cw = w;
+          this._drawGraph();
+        }
+      });
+      this._ro.observe(box);
+    }
+    box.addEventListener('pointerdown', (e) => this._pick(e));
+    box.addEventListener('pointermove', (e) => this._pick(e));
+    box.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      this._selT = null;
+      this._showPoint();
+    });
+    box.addEventListener('click', (e) => {
+      const n = e.target.closest('[data-entity]');
+      if (!n) return;
+      this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: n.dataset.entity }, bubbles: true, composed: true }));
+    });
+    this._el('ranges').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-h]');
+      if (!b) return;
+      this._hours = Number(b.dataset.h);
+      this._selT = null;
+      this._drawGraph();
+      if (this._end != null) this._loadPast();
+    });
+    this._el('nav-prev').addEventListener('click', () => this._nav(-1));
+    this._el('nav-next').addEventListener('click', () => this._nav(1));
+    this._el('nav-label').addEventListener('click', () => {
+      if (this._end == null) return;
+      this._end = null;
+      this._selT = null;
+      this._drawGraph();
+    });
+    this._built = true;
+  }
+
+  async _fetchHistory(start, end) {
+    const ids = this._ids();
+    const res = await this._hass.callWS({
+      type: 'history/history_during_period',
+      start_time: new Date(start).toISOString(),
+      end_time: new Date(end).toISOString(),
+      entity_ids: ids,
+      minimal_response: true,
+      no_attributes: true,
+    });
+    const hist = {};
+    for (const id of ids) hist[id] = (res[id] || []).map((x) => [(x.lc || x.lu) * 1000, this._conv(id, x.s)]);
+    return hist;
+  }
+
+  // The same loading, past-period and navigation logic as the graph card.
+  _loadHistory() {
+    return TechEuI3GraphCard.prototype._loadHistory.call(this);
+  }
+
+  _loadPast() {
+    return TechEuI3GraphCard.prototype._loadPast.call(this);
+  }
+
+  _src() {
+    return TechEuI3GraphCard.prototype._src.call(this);
+  }
+
+  _nav(dir) {
+    return TechEuI3GraphCard.prototype._nav.call(this, dir);
+  }
+
+  _endTxt() {
+    return TechEuI3GraphCard.prototype._endTxt.call(this);
+  }
+
+  _navLabel() {
+    return TechEuI3GraphCard.prototype._navLabel.call(this);
+  }
+
+  _update() {
+    if (Date.now() - this._histAt > G_REFETCH_MS) {
+      this._loadHistory();
+      return;
+    }
+    if (!this._hist) return;
+    for (const id of Object.keys(this._hist)) {
+      const st = this._hass.states[id];
+      if (!st) continue;
+      const t = Date.parse(st.last_changed);
+      const pts = this._hist[id];
+      const last = pts[pts.length - 1];
+      if (Number.isFinite(t) && (!last || t > last[0])) pts.push([t, this._conv(id, st.state)]);
+    }
+    if (this._end != null) return;
+    if (Date.now() - this._drawnAt > G_REDRAW_MS) this._drawGraph();
+    else if (this._selT == null) this._showPoint();
+  }
+
+  // Comfort periods [start, end] (ms) of a room inside [t0, t1], from its weekly schedule.
+  _comfortRuns(r, t0, t1) {
+    if (!r.days) return [];
+    const runs = [];
+    const d = new Date(t0);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - 1); // a period from the day before can reach past midnight
+    for (; d.getTime() <= t1; d.setDate(d.getDate() + 1)) {
+      const day0 = d.getTime();
+      for (const [s, e] of r.days[d.getDay()]) {
+        const a = Math.max(day0 + s * 60000, t0);
+        const b = Math.min(day0 + e * 60000, t1);
+        if (b > a) runs.push([a, b]);
+      }
+    }
+    runs.sort((x, y) => x[0] - y[0]);
+    const merged = [];
+    for (const run of runs) {
+      const last = merged[merged.length - 1];
+      if (last && run[0] <= last[1]) last[1] = Math.max(last[1], run[1]);
+      else merged.push([...run]);
+    }
+    return merged;
+  }
+
+  _inRuns(runs, t) {
+    return runs.some(([a, b]) => t >= a && t < b);
+  }
+
+  // Setpoint as step points over the window (comfort inside the runs, eco outside).
+  _setPts(r, runs, t0, t1) {
+    if (r.comfort == null) return [];
+    const pts = [[t0, this._inRuns(runs, t0) ? r.comfort : r.eco]];
+    for (const [a, b] of runs) {
+      if (a > t0) pts.push([a, r.comfort]);
+      if (b < t1) pts.push([b, r.eco]);
+    }
+    return pts;
+  }
+
+  _drawGraph() {
+    if (!this._built) return;
+    this._drawnAt = Date.now();
+    const src = this._src();
+    const pastErr = this._end != null && this._past && this._past.error && this._past.end === this._end;
+    const err = this._end == null ? this._graphError : pastErr;
+    this._setText('graph-msg', err ? 'Історія недоступна' : src ? '' : this._geo ? '' : 'Завантаження історії…');
+    this._el('graph').classList.toggle('loading', !src && !!this._geo);
+    for (const b of this._el('ranges').children) {
+      const on = Number(b.dataset.h) === this._hours;
+      if (b.classList.contains('on') !== on) b.classList.toggle('on', on);
+    }
+    this._setText('nav-label', this._navLabel());
+    this._el('nav-next').disabled = this._end == null;
+    if (!src) return;
+    const hist = src.hist;
+    const c = this._config;
+
+    const W = this._cw || this._el('rooms').clientWidth || 400;
+    const t1 = src.t1;
+    const t0 = t1 - this._hours * 3600 * 1000;
+    const pw = W - RCH.l - RCH.r;
+    const X = (t) => RCH.l + ((t - t0) / (t1 - t0)) * pw;
+    this._geo = { t0, t1, pw, w: W };
+    if (this._selT != null && this._selT < t0) this._selT = null;
+    const inWin = (pts) => (pts || []).slice(Math.max(0, idxAt(pts || [], t0)));
+    const runsOf = (pts, thr = 1) => TechEuI3GraphCard.prototype._fullRuns.call(this, pts || [], t0, t1, thr);
+    // A pump "stands" where it reports 0; unknown periods are not drawn.
+    const offRuns = (pts) => {
+      const inv = (pts || []).map(([t, v]) => [t, v == null ? null : 1 - v]);
+      return runsOf(inv);
+    };
+    const dhwRuns = c.boiler_dhw ? runsOf(hist[c.boiler_dhw]) : [];
+    const pumpOff = {};
+    for (const n of CIRCUITS) if (c[`circuit${n}_pump`]) pumpOff[n] = offRuns(hist[c[`circuit${n}_pump`]]);
+
+    // Time labels on round times, ~48 px apart.
+    const pxPerMin = pw / (this._hours * 60);
+    const stepMin = [15, 30, 60, 120, 180, 240, 360].find((m) => m * pxPerMin >= 48) || 360;
+    const ticks = [];
+    const d = new Date(t0);
+    d.setHours(0, 0, 0, 0);
+    while (d.getTime() < t0) d.setMinutes(d.getMinutes() + stepMin);
+    for (; d.getTime() <= t1; d.setMinutes(d.getMinutes() + stepMin)) ticks.push(d.getTime());
+
+    this._view = { t0, t1, dhwRuns, pumpOff, rooms: {} };
+    for (const r of this._rooms) {
+      const strips = [];
+      if (c.boiler_dhw) strips.push(['dhw', dhwRuns]);
+      if (r.circuit && pumpOff[r.circuit]) strips.push(['pump', pumpOff[r.circuit]]);
+      if (r.heater) strips.push(['heater', runsOf(hist[r.heater])]);
+      const top = RCH.t + strips.length * (R_STRIP + 1) + (strips.length ? 2 : 0);
+      const ph = RCH.h - top - RCH.b;
+      const comfortRuns = this._comfortRuns(r, t0, t1);
+      const setPts = this._setPts(r, comfortRuns, t0, t1);
+      const room = inWin(hist[r.temp]);
+      const room2 = r.temp2 ? inWin(hist[r.temp2]) : [];
+      const also = r.also.map((a) => inWin(hist[a.entity]));
+      const cKey = r.circuit ? c[`circuit${r.circuit}_temp`] : null;
+      const circ = cKey ? inWin(hist[cKey]) : [];
+
+      // Left scale: the room lines and setpoints, whole degrees, at least 4 °C high.
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const pts of [room, room2, setPts, ...also]) for (const [, v] of pts) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if (!Number.isFinite(lo)) { lo = 18; hi = 22; }
+      lo = Math.floor(lo - 0.3);
+      hi = Math.ceil(hi + 0.3);
+      if (hi - lo < 4) { const mid = (hi + lo) / 2; lo = Math.floor(mid - 2); hi = lo + 4; }
+      const YT = (v) => top + ((hi - Math.min(Math.max(v, lo), hi)) / (hi - lo)) * ph;
+      // Right scale: the circuit water, steps of 5 °C, at least 15 °C high.
+      let clo = Infinity;
+      let chi = -Infinity;
+      for (const [, v] of circ) if (v != null) { clo = Math.min(clo, v); chi = Math.max(chi, v); }
+      if (!Number.isFinite(clo)) { clo = 20; chi = 45; }
+      clo = Math.floor(clo / 5) * 5;
+      chi = Math.ceil(chi / 5) * 5;
+      if (chi - clo < 15) chi = clo + 15;
+      const YC = (v) => top + ((chi - Math.min(Math.max(v, clo), chi)) / (chi - clo)) * ph;
+
+      let svg = '';
+      for (const [a, b] of comfortRuns) {
+        svg += `<rect class="comfort" x="${X(a).toFixed(1)}" y="${top}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${ph}"/>`;
+      }
+      strips.forEach(([kind, runs], k) => {
+        const y = RCH.t + k * (R_STRIP + 1);
+        for (const [a, b] of runs) {
+          svg += `<rect x="${X(a).toFixed(1)}" y="${y}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${R_STRIP}" fill="${R_COLORS[kind]}" opacity="0.85"/>`;
+        }
+      });
+      const step = hi - lo > 6 ? 2 : 1;
+      for (let v = lo; v <= hi; v += step) {
+        const y = YT(v).toFixed(1);
+        svg += `<line class="grid" x1="${RCH.l}" x2="${W - RCH.r}" y1="${y}" y2="${y}"/><text x="${RCH.l - 4}" y="${+y + 4}" text-anchor="end">${v}°</text>`;
+      }
+      if (circ.length) {
+        const cstep = chi - clo > 20 ? 10 : 5;
+        for (let v = clo; v <= chi; v += cstep) svg += `<text x="${W - RCH.r + 4}" y="${(YC(v) + 4).toFixed(1)}">${v}°</text>`;
+      }
+      for (const t of ticks) {
+        const x = X(t);
+        if (x < RCH.l + 15 || x > W - RCH.r - 15) continue;
+        svg += `<line class="grid tick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top}" y2="${top + ph}"/>`;
+        svg += `<text x="${x.toFixed(1)}" y="${RCH.h - 5}" text-anchor="middle">${hhmm(new Date(t))}</text>`;
+      }
+      const path = (pts, yf, gap) => linePath(pts, X, yf, RCH.l, W - RCH.r, gap);
+      if (circ.length) svg += `<path d="${path(circ, YC, 15 * 60000)}" fill="none" stroke="${R_COLORS[`c${r.circuit}`]}" stroke-width="1" opacity="0.7"/>`;
+      if (setPts.length) svg += `<path class="set" d="${path(setPts, YT, 0)}"/>`;
+      also.forEach((pts, k) => {
+        svg += `<path d="${path(pts, YT, 30 * 60000)}" fill="none" stroke="${R_ALSO[k % R_ALSO.length]}" stroke-width="1.1" opacity="0.8"/>`;
+      });
+      if (room2.length) svg += `<path d="${path(room2, YT, 30 * 60000)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
+      svg += `<path d="${path(room, YT, 30 * 60000)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round"/>`;
+      svg += `<line class="cursor" id="cur${r.i}" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
+      const chart = this._el(`ch${r.i}`);
+      chart.setAttribute('viewBox', `0 0 ${W} ${RCH.h}`);
+      chart.innerHTML = svg;
+
+      this._view.rooms[r.i] = { comfortRuns, setPts };
+      this._setHtml(this._el(`rs${r.i}`), this._statsHtml(r, room, setPts, t0, t1));
+    }
+    this._showPoint();
+  }
+
+  // Min / max in the window, and how long the room stayed more than R_BELOW under its setpoint.
+  _statsHtml(r, room, setPts, t0, t1) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const [t, v] of room) if (v != null && t >= t0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const first = valueAt(room, t0);
+    if (first != null) { lo = Math.min(lo, first); hi = Math.max(hi, first); }
+    if (!Number.isFinite(lo)) return '<span>немає даних за цей період</span>';
+    let html = `<span>мін <b>${fmtNum(lo)}</b> · макс <b>${fmtNum(hi)}</b> °C</span>`;
+    if (setPts.length) {
+      let below = 0;
+      const end = Math.min(t1, Date.now());
+      for (let t = t0; t < end; t += 60000) {
+        const v = valueAt(room, t);
+        const s = valueAt(setPts, t);
+        if (v != null && s != null && v < s - R_BELOW) below += 60000;
+      }
+      html += `<span>холодніше за задану: <b>${below ? fmtMin(below) : 'ні'}</b></span>`;
+    }
+    return html;
+  }
+
+  _pick(e) {
+    if (!this._geo) return;
+    const svg = e.target.closest('svg.chart');
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const vx = ((e.clientX - rect.left) / rect.width) * this._geo.w;
+    const f = Math.min(Math.max((vx - RCH.l) / this._geo.pw, 0), 1);
+    this._selT = this._geo.t0 + f * (this._geo.t1 - this._geo.t0);
+    this._showPoint();
+  }
+
+  // Values at the picked moment (or now) in each room's header; one cursor across all rooms.
+  _showPoint() {
+    const src = this._src();
+    if (!src || !this._geo || !this._view) return;
+    const hist = src.hist;
+    const c = this._config;
+    const sel = this._selT;
+    const t = sel != null ? sel : src.live ? Date.now() : src.t1 - 1;
+    this._setText('ptime', sel != null ? hhmm(new Date(sel)) : src.live ? 'Зараз' : this._endTxt());
+    const x = (RCH.l + ((t - this._geo.t0) / (this._geo.t1 - this._geo.t0)) * this._geo.pw).toFixed(1);
+    const dhw = c.boiler_dhw && valueAt(hist[c.boiler_dhw], t) === 1;
+    for (const r of this._rooms) {
+      const cur = this._el(`cur${r.i}`);
+      if (cur) {
+        if (sel == null) cur.setAttribute('visibility', 'hidden');
+        else {
+          cur.setAttribute('x1', x);
+          cur.setAttribute('x2', x);
+          cur.setAttribute('visibility', 'visible');
+        }
+      }
+      const v = this._view.rooms[r.i] || { comfortRuns: [], setPts: [] };
+      const item = (col, label, val, entity) =>
+        `<span${entity ? ` data-entity="${esc(entity)}"` : ''}><i style="background:${col}"></i>${esc(label)} <b>${esc(val)}</b></span>`;
+      let html = `<span class="rname" data-entity="${esc(r.temp)}">${esc(r.name)}</span>`;
+      html += item(R_COLORS.temp, r.temp2 ? r.label || 'кімната' : '', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp);
+      if (r.temp2) html += item(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2);
+      r.also.forEach((a, k) => {
+        html += item(R_ALSO[k % R_ALSO.length], a.name || a.entity, fmtUnit(valueAt(hist[a.entity], t), '°C'), a.entity);
+      });
+      if (r.comfort != null) {
+        const comfort = this._inRuns(v.comfortRuns, t);
+        html += `<span class="muted">${comfort ? 'комфорт' : 'еко'} <b>${fmtNum(comfort ? r.comfort : r.eco)} °C</b></span>`;
+      }
+      const cKey = r.circuit ? c[`circuit${r.circuit}_temp`] : null;
+      if (cKey) html += item(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey);
+      const notes = [];
+      if (dhw) notes.push('котел гріє бак');
+      const pKey = r.circuit ? c[`circuit${r.circuit}_pump`] : null;
+      if (pKey && valueAt(hist[pKey], t) === 0) notes.push('насос стоїть');
+      if (r.heater && valueAt(hist[r.heater], t) === 1) notes.push(r.heater_name || 'дод. обігрів');
+      if (r.schedule_from) notes.push(`розклад: ${r.schedule_from}`);
+      const bat = r.battery && this._hass.states[r.battery] ? parseNum(this._hass.states[r.battery].state) : null;
+      if (bat != null && bat < R_LOW_BATTERY) notes.push(`<span class="warn">батарея ${Math.round(bat)} %</span>`);
+      if (notes.length) html += `<span class="rnote muted">${notes.map((n) => (n.startsWith('<span') ? n : esc(n))).join(' · ')}</span>`;
+      this._setHtml(this._el(`rh${r.i}`), html);
+    }
+  }
+}
+
 if (!customElements.get(CARD_TAG)) {
   customElements.define(CARD_TAG, TechEuI3Card);
 }
 
 if (!customElements.get(GRAPH_TAG)) {
   customElements.define(GRAPH_TAG, TechEuI3GraphCard);
+}
+
+if (!customElements.get(ROOMS_TAG)) {
+  customElements.define(ROOMS_TAG, TechEuI3RoomsCard);
 }
 
 window.customCards = window.customCards || [];
@@ -971,6 +1558,12 @@ window.customCards.push({
   type: GRAPH_TAG,
   name: 'TECH EU-i-3 Graph Card',
   description: 'Read-only: graph of the last hours — supply, circuits, valves; how long each valve stood fully open.',
+});
+
+window.customCards.push({
+  type: ROOMS_TAG,
+  name: 'TECH EU-i-3 Rooms Card',
+  description: 'Read-only: room temperatures against the comfort/eco schedule from the YAML, with circuit water, pump stops and DHW.',
 });
 
 console.info(`%c ${CARD_TAG} ${CARD_VERSION} `, 'background:#ff7043;color:#fff;border-radius:3px');

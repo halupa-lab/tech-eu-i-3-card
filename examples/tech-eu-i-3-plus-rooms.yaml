@@ -1,0 +1,64 @@
+# Example rooms card YAML. The thermostats (DEVIreg Touch) are not in HA, so comfort, eco and the
+# comfort periods are typed in here by hand; the rest of the time is eco.
+type: custom:tech-eu-i-3-rooms-card
+title: Кімнати
+graph_hours: 24
+# Water of each circuit after its valve (right axis of the rooms on that circuit).
+circuit1_temp: sensor.tech_rs_built_in_valve_1_temperature
+circuit2_temp: sensor.tech_rs_built_in_valve_2_temperature
+# Grey strip where the circuit pump stands (pump helpers from tech-eu-i-3-packages).
+circuit1_pump: binary_sensor.tech_kontur_1_nasos
+circuit2_pump: binary_sensor.tech_kontur_2_nasos
+# Blue strip while the boiler heats the DHW tank.
+boiler_dhw: binary_sensor.boiler_dhw_charging
+rooms:
+  - name: Спальня Л/І
+    temp: sensor.termometr_spalnia_l_i_antresol_temperatura
+    label: антресоль
+    temp2: sensor.termometr_spalnia_l_i_temperatura
+    label2: бар
+    battery: sensor.termometr_spalnia_l_i_antresol_batareia
+    circuit: 1
+    comfort: 21
+    eco: 19
+    schedule:
+      mon-fri: ["06:00-09:00", "18:00-21:00"]
+      sat-sun: ["06:00-21:00"]
+  - name: Спальня А/О
+    temp: sensor.termometr_spalnia_a_o_temperatura
+    battery: sensor.termometr_spalnia_a_o_batareia
+    circuit: 1
+    comfort: 21
+    eco: 17
+    schedule:
+      mon-fri: ["05:00-08:00", "17:00-20:00"]
+      sat-sun: ["06:00-21:00"]
+  # Same manifold actuator and thermostat as Спальня Л/І; the towel warmer helps.
+  - name: Ванна 2й поверх
+    temp: sensor.termometr_vanna_2i_poverkh_temperatura
+    battery: sensor.termometr_vanna_2i_poverkh_batareia
+    circuit: 1
+    schedule_from: Спальня Л/І
+    heater: switch.towel_warmer_2nd
+    heater_name: рушникосушка
+  - name: Вітальня
+    temp: sensor.termometr_vitalnia_temperatura
+    battery: sensor.termometr_vitalnia_batareia
+    circuit: 2
+    comfort: 22
+    eco: 19
+    schedule:
+      mon-fri: ["06:00-08:00", "18:00-22:00"]
+      sat-sun: ["07:00-22:00"]
+  # No thermostat and no actuator: no setpoint line.
+  - name: Кухня
+    temp: sensor.termometr_kukhnia_temperatura
+    battery: sensor.termometr_kukhnia_batareia
+    circuit: 2
+  # No floor loop: warmed from the living room up the stairs.
+  - name: Мансарда
+    temp: sensor.termometr_mansarda_temperatura
+    battery: sensor.termometr_mansarda_batareia
+    also:
+      - entity: sensor.termometr_vitalnia_temperatura
+        name: вітальня

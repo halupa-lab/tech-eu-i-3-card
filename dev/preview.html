@@ -95,6 +95,28 @@
   };
   const WIDTHS = [320, 450, 600];
 
+  // The owner's rooms and DEVIreg schedules (09.12.2026).
+  const ROOMS = {
+    type: 'custom:tech-eu-i-3-rooms-card',
+    circuit1_temp: CONFIG.circuit1_temp, circuit2_temp: CONFIG.circuit2_temp,
+    circuit1_pump: 'binary_sensor.tech_kontur_1_nasos', circuit2_pump: 'binary_sensor.tech_kontur_2_nasos',
+    boiler_dhw: 'binary_sensor.boiler_dhw',
+    rooms: [
+      { name: 'Спальня Л/І', temp: 'sensor.termometr_spalnia_l_i_antresol_temperatura', label: 'антресоль',
+        temp2: 'sensor.termometr_spalnia_l_i_temperatura', label2: 'бар', circuit: 1, comfort: 21, eco: 19,
+        schedule: { 'mon-fri': ['06:00-09:00', '18:00-21:00'], 'sat-sun': ['06:00-21:00'] } },
+      { name: 'Спальня А/О', temp: 'sensor.termometr_spalnia_a_o_temperatura', circuit: 1, comfort: 21, eco: 17,
+        schedule: { 'mon-fri': ['05:00-08:00', '17:00-20:00'], 'sat-sun': ['06:00-21:00'] } },
+      { name: 'Ванна 2й поверх', temp: 'sensor.termometr_vanna_2i_poverkh_temperatura', circuit: 1,
+        schedule_from: 'Спальня Л/І', heater: 'switch.towel_warmer_2nd', heater_name: 'рушникосушка' },
+      { name: 'Вітальня', temp: 'sensor.termometr_vitalnia_temperatura', circuit: 2, comfort: 22, eco: 19,
+        schedule: { 'mon-fri': ['06:00-08:00', '18:00-22:00'], 'sat-sun': ['07:00-22:00'] } },
+      { name: 'Кухня', temp: 'sensor.termometr_kukhnia_temperatura', circuit: 2 },
+      { name: 'Мансарда', temp: 'sensor.termometr_mansarda_temperatura',
+        also: [{ entity: 'sensor.termometr_vitalnia_temperatura', name: 'вітальня' }] },
+    ],
+  };
+
   // Fake 24 h history for the graph card: the supply dips to ~27 °C in the morning (the boiler heats
   // the DHW tank), the valves open to 100 % and stay there until the supply recovers.
   let historyMode = 'ok';
@@ -110,15 +132,25 @@
       const c2 = dip ? supply - 0.8 : 32 + 0.5 * Math.sin(t / 800);
       const v1 = dip ? 100 : Math.max(20, Math.min(100, 40 + 15 * Math.sin(t / 1300)));
       const v2 = dip ? 100 : Math.max(15, Math.min(100, 35 + 12 * Math.sin(t / 1500)));
-      return { supply, c1, c2, v1, v2, boiler: dip ? 80 : supply + 2, dhw: dip ? 'on' : 'off' };
+      const pump = dip ? 'off' : 'on';
+      const towel = (h >= 6 && h < 8) || (h >= 20 && h < 22) ? 'on' : 'off';
+      return { supply, c1, c2, v1, v2, boiler: dip ? 80 : supply + 2, dhw: dip ? 'on' : 'off', p1: pump, p2: pump, towel };
     };
     const map = { [CONFIG.supply_temp]: 'supply', [CONFIG.circuit1_temp]: 'c1', [CONFIG.circuit2_temp]: 'c2',
-      [CONFIG.circuit1_valve]: 'v1', [CONFIG.circuit2_valve]: 'v2', 'sensor.boiler_flow': 'boiler', 'binary_sensor.boiler_dhw': 'dhw' };
+      [CONFIG.circuit1_valve]: 'v1', [CONFIG.circuit2_valve]: 'v2', 'sensor.boiler_flow': 'boiler', 'binary_sensor.boiler_dhw': 'dhw',
+      'binary_sensor.tech_kontur_1_nasos': 'p1', 'binary_sensor.tech_kontur_2_nasos': 'p2', 'switch.towel_warmer_2nd': 'towel' };
+    // Rooms: a slow wave around a base, colder by up to 0.6 °C after the morning DHW pause.
+    const roomAt = (id, t) => {
+      const k = [...id].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 7;
+      const h = new Date(t * 1000).getHours() + new Date(t * 1000).getMinutes() / 60;
+      const after = h >= 6 && h < 9 ? -0.6 * Math.sin(((h - 6) / 3) * Math.PI) : 0;
+      return 18.6 + k * 0.35 + 0.7 * Math.sin(t / 7000 + k) + after;
+    };
     for (const id of msg.entity_ids) {
       const pts = [];
       for (let t = t0; t <= t1; t += 120) {
         if (t > t1 - 6 * 3600 && t < t1 - 5.5 * 3600) { if (!pts.length || pts[pts.length - 1].s !== 'unavailable') pts.push({ s: 'unavailable', lu: t }); continue; } // a cloud gap
-        const v = at(t)[map[id]];
+        const v = map[id] ? at(t)[map[id]] : roomAt(id, t);
         const r = typeof v === 'string' ? v : id.includes('valve') ? Math.round(v) : Math.round(v * 10) / 10;
         if (!pts.length || pts[pts.length - 1].s !== String(r)) pts.push({ s: String(r), lu: t });
       }
@@ -148,7 +180,9 @@
   const card = document.createElement('tech-eu-i-3-card');
   const graph = document.createElement('tech-eu-i-3-graph-card');
   graph.style.cssText = 'display:block;margin-top:8px';
-  col.append(label, card, graph);
+  const rooms = document.createElement('tech-eu-i-3-rooms-card');
+  rooms.style.cssText = 'display:block;margin-top:8px';
+  col.append(label, card, graph, rooms);
   cardsEl.append(col);
   const setWidth = (w) => {
     col.style.width = `${w}px`;
@@ -168,6 +202,8 @@
     historyMode = s.all ? 'fail' : 'ok';
     graph.setConfig({ ...CONFIG, type: 'custom:tech-eu-i-3-graph-card', boiler_flow: 'sensor.boiler_flow', boiler_dhw: 'binary_sensor.boiler_dhw' });
     graph.hass = hassFor(s);
+    rooms.setConfig(ROOMS);
+    rooms.hass = hassFor(s);
   };
   document.addEventListener('hass-more-info', (e) => console.info('hass-more-info', e.detail.entityId));
   for (const name of Object.keys(SCENARIOS)) {
