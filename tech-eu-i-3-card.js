@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.5';
+const CARD_VERSION = '0.5.6';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -1537,7 +1537,7 @@ class TechEuI3RoomsCard extends HTMLElement {
       for (const t of ticks) {
         const x = X(t);
         if (x < RCH.l + 15 || x > W - RCH.r - 15) continue;
-        svg += `<line class="grid tick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top}" y2="${top + ph}"/>`;
+        // No vertical time lines here: they looked like the dashed setpoint line.
         svg += `<text x="${x.toFixed(1)}" y="${RCH.h - 5}" text-anchor="middle">${hhmm(new Date(t))}</text>`;
       }
       const path = (pts, yf, gap) => linePath(pts, X, yf, RCH.l, W - RCH.r, gap);
