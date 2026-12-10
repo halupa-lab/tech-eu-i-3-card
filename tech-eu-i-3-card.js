@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.12';
+const CARD_VERSION = '0.5.13';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -458,29 +458,45 @@ function marksSvg(marks, sel, x, w, bottom, big) {
     .join('');
 }
 
-// Chart height: the base one on the dashboard, most of the window in the large view (extra = the rest of the card).
+// Chart height: the base one on the dashboard; in the large view the height openBig measured (_bigH).
 // The rest of the card is measured after each draw, so the large view fills the window exactly.
-const chartH = (card, base, extra) => (card._big ? Math.max(base, Math.round(window.innerHeight * 0.96 - (card._bigExtra ?? extra))) : base);
+const chartH = (card, base) => {
+  if (!card._big) return base;
+  card._bigBase = base;
+  return card._bigH || base;
+};
 
 // Large view: the same card type, opened over the dashboard. It keeps the period, position, hidden lines and room.
 function openBig(card) {
   if (card._bigCard) return;
   const ov = document.createElement('div');
-  ov.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;padding:2vh 2vw;box-sizing:border-box;';
+  // The padding keeps clear of the notch / Dynamic Island and the home bar (safe-area insets).
+  ov.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;box-sizing:border-box;' +
+    'padding:max(2vh, env(safe-area-inset-top)) max(2vw, env(safe-area-inset-right)) max(2vh, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-left));';
   const big = document.createElement(card.localName);
   big._big = true;
-  big.style.cssText = 'display:block;width:min(1600px,96vw);height:auto;max-height:96vh;overflow:auto;border-radius:var(--ha-card-border-radius,12px);';
+  big.style.cssText = 'display:block;width:min(1600px,100%);height:auto;max-height:100%;overflow:auto;border-radius:var(--ha-card-border-radius,12px);';
   big.setConfig(card._config);
   const draw = big._drawGraph;
   big._drawGraph = function () {
+    if (this._fitTabs) this._fitTabs();
     draw.call(this);
     const chart = [...this.shadowRoot.querySelectorAll('svg.chart')].find((el) => el.getBoundingClientRect().height > 0);
     if (!chart) return;
     const hc = this.shadowRoot.querySelector('ha-card');
     hc.style.height = 'auto'; // on the dashboard the card fills its grid cell; here it is as tall as its content
-    const extra = Math.round(hc.getBoundingClientRect().height - chart.getBoundingClientRect().height);
-    if (Math.abs(extra - (this._bigExtra ?? -99)) > 3) {
-      this._bigExtra = extra;
+    // The chart gets the height the window has left. On a short screen (a phone on its side) the chart and the
+    // values above it fill the window and the controls below are reached by scrolling.
+    const cr = chart.getBoundingClientRect();
+    const hr = hc.getBoundingClientRect();
+    const cs = getComputedStyle(ov);
+    const avail = ov.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const base = this._bigBase || 200;
+    let h = avail - (hr.height - cr.height);
+    if (h < base) h = Math.max(140, avail - (cr.top - hr.top) - 40);
+    h = Math.round(h);
+    if (Math.abs(h - (this._bigH || 0)) > 3) {
+      this._bigH = h;
       requestAnimationFrame(() => this._drawGraph());
     }
   };
@@ -542,6 +558,7 @@ const G_STYLES = `
   ha-card.big { position: relative; }
   .big .top, .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { max-width: 600px; margin-left: auto; margin-right: auto; zoom: 1.2; }
   .big svg.chart text { font-size: 13px; }
+  @media (max-height: 600px), (max-width: 600px) { .big .top, .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { zoom: 1; } }
   .big svg.chart .mk text { font-size: 15px; font-weight: 600; paint-order: stroke; stroke: var(--card-background-color, #1c1c1c); stroke-width: 3px; stroke-linejoin: round; }
   .big svg.chart .mk circle { stroke: var(--card-background-color, #1c1c1c); stroke-width: 1.5; }
   .big .expand { position: absolute; top: 12px; right: 12px; margin: 0; }
@@ -918,7 +935,7 @@ class TechEuI3GraphCard extends HTMLElement {
     const t1 = src.t1;
     const t0 = t1 - this._hours * 3600 * 1000;
     const pw = W - GCH.l - GCH.r;
-    const GH = chartH(this, GCH.h, 330);
+    const GH = chartH(this, GCH.h);
     const ph = GH - GCH.t - GCH.b;
     const X = (t) => GCH.l + ((t - t0) / (t1 - t0)) * pw;
     this._geo = { t0, t1, pw, w: W };
@@ -1176,8 +1193,9 @@ const R_STYLES = `
   .big .top, .big .tabs, .big .rhead, .big .rsub, .big .rstats, .big .legend, .big .graph-bottom { max-width: var(--bw, 760px); margin-left: auto; margin-right: auto; zoom: 1.2; }
   .big svg.chart text { font-size: 13px; }
   .big svg.chart .mk text { font-size: 15px; }
+  @media (max-height: 600px), (max-width: 600px) { .big .top, .big .tabs, .big .rhead, .big .rsub, .big .rstats, .big .legend, .big .graph-bottom { zoom: 1; } }
   .big .expand { position: absolute; top: 12px; right: 12px; margin: 0; }
-  .big .tabs { grid-template-columns: repeat(var(--rn, 6), minmax(0, 1fr)); }
+  .big .tabs.onerow { grid-template-columns: repeat(var(--rn, 6), minmax(0, 1fr)); }
   svg.chart .mk text { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--card-background-color, #1c1c1c); stroke-width: 3px; stroke-linejoin: round; }
   svg.chart .mk circle { stroke: var(--card-background-color, #1c1c1c); stroke-width: 1.5; }
   .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; font-size: 0.75rem;
@@ -1406,13 +1424,18 @@ class TechEuI3RoomsCard extends HTMLElement {
     if (this._big) {
       const hc = this.shadowRoot.querySelector('ha-card');
       const n = this._rooms.length;
-      const fit = () => {
-        const names = [...this.shadowRoot.querySelectorAll('.tabs .tn')].map((e) => e.scrollWidth);
+      // One row only where it fits (not on a phone held upright); otherwise the tiles wrap as on the card.
+      this._fitTabs = () => {
+        const tabs = this._el('tabs');
+        const names = [...tabs.querySelectorAll('.tn')].map((e) => e.scrollWidth);
         const tile = Math.max(100, Math.ceil(Math.max(0, ...names)) + 22); // + padding and border
+        const bw = n * tile + (n - 1) * 6;
+        const zoom = parseFloat(getComputedStyle(tabs).zoom) || 1;
         hc.style.setProperty('--rn', n);
-        hc.style.setProperty('--bw', `${n * tile + (n - 1) * 6}px`);
+        hc.style.setProperty('--bw', `${bw}px`);
+        tabs.classList.toggle('onerow', bw * zoom <= hc.clientWidth - 32);
       };
-      requestAnimationFrame(fit);
+      requestAnimationFrame(this._fitTabs);
     }
     this._el('expand').addEventListener('click', () => (this._big ? this._bigClose() : openBig(this)));
     this._el('tabs').addEventListener('click', (e) => {
@@ -1628,7 +1651,7 @@ class TechEuI3RoomsCard extends HTMLElement {
     for (; d.getTime() <= t1; d.setMinutes(d.getMinutes() + stepMin)) ticks.push(d.getTime());
 
     this._view = { t0, t1, dhwRuns, pumpOff, rooms: {} };
-    const RH = chartH(this, RCH.h, 520);
+    const RH = chartH(this, RCH.h);
     for (const r of this._rooms) {
       const strips = [];
       if (c.boiler_dhw) strips.push(['dhw', dhwRuns]);
