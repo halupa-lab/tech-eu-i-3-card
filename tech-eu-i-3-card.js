@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.8';
+const CARD_VERSION = '0.5.9';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -506,13 +506,16 @@ const G_STYLES = `
   .muted { color: var(--secondary-text-color); }
   .pinfo { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 16px; font-size: 0.85rem; color: var(--secondary-text-color); margin-bottom: 6px; }
   @container (max-width: 300px) { .pinfo { grid-template-columns: 1fr; } }
-  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+  .top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
   .top .title { margin-bottom: 0; }
-  .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
-  .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
+  .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+  .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px auto; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
   .expand:hover { color: var(--primary-text-color); background: var(--secondary-background-color, rgba(127,127,127,0.15)); }
   /* Large view: only the chart takes the full width; values, hint and controls keep a card's width. */
-  .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { max-width: 600px; margin-left: auto; margin-right: auto; }
+  /* Large view: the title row sits over the values, the close button in the window's corner. */
+  ha-card.big { position: relative; }
+  .big .top, .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { max-width: 600px; margin-left: auto; margin-right: auto; }
+  .big .expand { position: absolute; top: 12px; right: 12px; margin: 0; }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
   .pinfo div { display: flex; justify-content: space-between; gap: 8px; }
@@ -1108,14 +1111,16 @@ const R_STYLES = `
   .title { font-size: 1.15rem; font-weight: 600; margin-bottom: 8px; }
   .title:empty { display: none; }
   .muted { color: var(--secondary-text-color); }
-  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
   .top .title { margin-bottom: 0; }
-  .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
-  .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
+  .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+  .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px auto; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
   .expand:hover { color: var(--primary-text-color); background: var(--secondary-background-color, rgba(127,127,127,0.15)); }
   /* Large view: only the chart takes the full width; rooms, values, legend and controls keep a card's width. */
   /* --bw: all room tiles in one row, each as wide as the longest name (set after the build). */
-  .big .tabs, .big .rhead, .big .rsub, .big .rstats, .big .legend, .big .graph-bottom { max-width: var(--bw, 760px); margin-left: auto; margin-right: auto; }
+  ha-card.big { position: relative; }
+  .big .top, .big .tabs, .big .rhead, .big .rsub, .big .rstats, .big .legend, .big .graph-bottom { max-width: var(--bw, 760px); margin-left: auto; margin-right: auto; }
+  .big .expand { position: absolute; top: 12px; right: 12px; margin: 0; }
   .big .tabs { grid-template-columns: repeat(var(--rn, 6), minmax(0, 1fr)); }
   svg.chart .mk text { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--card-background-color, #1c1c1c); stroke-width: 3px; stroke-linejoin: round; }
   svg.chart .mk circle { stroke: var(--card-background-color, #1c1c1c); stroke-width: 1.5; }
