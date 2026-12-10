@@ -44,11 +44,10 @@ rooms:
     heater: switch.towel_warmer_2nd
     heater_name: рушникосушка
   - name: Спальня Л/І
-    temp: sensor.termometr_spalnia_l_i_antresol_temperatura
-    label: антресоль
-    temp2: sensor.termometr_spalnia_l_i_temperatura
-    label2: бар
-    battery: sensor.termometr_spalnia_l_i_antresol_batareia
+    temp: sensor.termometr_spalnia_l_i_temperatura
+    temp2: sensor.termometr_spalnia_l_i_antresol_temperatura
+    label2: антресоль
+    battery: sensor.termometr_spalnia_l_i_batareia
     circuit: 1
     comfort: 21
     eco: 19

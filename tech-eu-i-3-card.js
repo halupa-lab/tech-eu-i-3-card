@@ -960,7 +960,7 @@ class TechEuI3GraphCard extends HTMLElement {
 // valve, the times the circuit pump stood, the boiler heating the DHW tank and an extra heater.
 // The schedule is the PLANNED one: the card cannot see what the thermostat really does.
 const R_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const R_COLORS = { temp: '#66bb6a', temp2: '#26c6da', c1: '#ffb300', c2: '#ab47bc', dhw: '#29b6f6', pump: '#9e9e9e', heater: '#ff7043' };
+const R_COLORS = { temp: '#66bb6a', temp2: '#f48fb1', c1: '#ffb300', c2: '#ab47bc', dhw: '#29b6f6', pump: '#9e9e9e', heater: '#ff7043' };
 const R_ALSO = ['#8d6e63', '#5c6bc0', '#ec407a', '#78909c'];
 const R_STRIP = 4; // px per status strip
 const RCH = { h: 200, l: 32, r: 34, t: 2, b: 18 };
@@ -1024,16 +1024,20 @@ const R_STYLES = `
   .tabs button.on .tn { color: inherit; opacity: 0.85; }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
-  /* The header must not change size while the cursor moves: values have a fixed width, and the
-     second line never wraps (it is cut with «…» instead). */
-  .rhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 0.85rem; }
-  .rhead b, .rsub b { font-variant-numeric: tabular-nums; display: inline-block; min-width: 4.3em; margin-left: 4px; }
-  .rhead i, .rsub i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-  .rsub { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.5em; line-height: 1.5em; color: var(--secondary-text-color); }
-  .rsub > span { margin-right: 12px; }
-  .rsub .mode { display: inline-block; min-width: 4.2em; }
+  /* The values above the chart: the same four cells for every room (room, second sensor or other
+     room, setpoint, circuit water), empty cells keep their place, so neither the cursor nor a room
+     switch changes the height. Two columns on a narrow card. The notes line has a fixed height. */
+  .rhead { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 10px; }
+  @container (max-width: 380px) { .rhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .cell { display: flex; flex-direction: column; min-width: 0; min-height: 2.5rem; }
+  .cell .cl { font-size: 0.72rem; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell .cl i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .cell b { font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rsub { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.5em; line-height: 1.5em; margin-top: 2px; color: var(--secondary-text-color); }
   .warn { color: #f5a400; }
-  .rstats { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.75rem; color: var(--secondary-text-color); }
+  .rstats { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.75rem; line-height: 1.25; min-height: 1.25em; color: var(--secondary-text-color); }
+  /* Narrow: the stats take two lines in some rooms, so every room keeps room for two. */
+  @container (max-width: 380px) { .rstats { min-height: calc(2.5em + 2px); } }
   .rstats b { color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
   svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   svg.chart text { fill: var(--secondary-text-color); font-size: 10px; font-family: inherit; }
@@ -1569,22 +1573,22 @@ class TechEuI3RoomsCard extends HTMLElement {
       }
       this._setText(`tt${r.i}`, fmtNum(valueAt(hist[r.temp], t)) + '°');
       const v = this._view.rooms[r.i] || { comfortRuns: [], setPts: [] };
-      const item = (col, label, val, entity) =>
-        `<span${entity ? ` data-entity="${esc(entity)}"` : ''}><i style="background:${col}"></i>${esc(label)} <b>${esc(val)}</b></span>`;
-      let html = item(R_COLORS.temp, r.temp2 ? r.label || 'кімната' : 'у кімнаті', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp);
-      if (r.temp2) html += item(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2);
-      r.also.forEach((a, k) => {
-        html += item(R_ALSO[k % R_ALSO.length], a.name || a.entity, fmtUnit(valueAt(hist[a.entity], t), '°C'), a.entity);
-      });
-      this._setHtml(this._el(`rh${r.i}`), html);
-      // Second line: planned mode, circuit water, what else is going on. Never wraps.
-      let sub = '';
+      const cell = (col, label, val, entity) =>
+        `<div class="cell"${entity ? ` data-entity="${esc(entity)}"` : ''}><span class="cl">${col ? `<i style="background:${col}"></i>` : ''}${esc(label)}</span><b>${esc(val)}</b></div>`;
+      const cells = [cell(R_COLORS.temp, r.label || 'у кімнаті', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp)];
+      if (r.temp2) cells.push(cell(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2));
+      else if (r.also.length) cells.push(cell(R_ALSO[0], r.also[0].name || r.also[0].entity, fmtUnit(valueAt(hist[r.also[0].entity], t), '°C'), r.also[0].entity));
+      else cells.push('<div class="cell"></div>');
       if (r.comfort != null) {
         const comfort = this._inRuns(v.comfortRuns, t);
-        sub += `<span><span class="mode">${comfort ? 'комфорт' : 'еко'}</span><b>${fmtNum(comfort ? r.comfort : r.eco)} °C</b></span>`;
-      }
+        cells.push(cell(null, `задано · ${comfort ? 'комфорт' : 'еко'}`, `${fmtNum(comfort ? r.comfort : r.eco)} °C`, null));
+      } else cells.push('<div class="cell"></div>');
       const cKey = r.circuit ? c[`circuit${r.circuit}_temp`] : null;
-      if (cKey) sub += item(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey);
+      cells.push(cKey ? cell(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey) : '<div class="cell"></div>');
+      const html = cells.join('');
+      this._setHtml(this._el(`rh${r.i}`), html);
+      // Second line: what else is going on. Fixed height, never wraps.
+      let sub = '';
       const notes = [];
       if (dhw) notes.push('котел гріє бак');
       const pKey = r.circuit ? c[`circuit${r.circuit}_pump`] : null;
