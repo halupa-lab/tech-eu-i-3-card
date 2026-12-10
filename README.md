@@ -33,7 +33,7 @@ Same keys as the main card, so the YAML can be copied; only the keys of the line
 
 ## What the rooms card shows
 
-For rooms whose thermostats are not in Home Assistant (for example DEVIreg Touch): you type each room's comfort and eco temperatures and its weekly comfort periods into the card YAML, and the card draws, one small chart per room:
+For rooms whose thermostats are not in Home Assistant (for example DEVIreg Touch): you type each room's comfort and eco temperatures and its weekly comfort periods into the card YAML, and the card draws one chart for the room picked with the buttons above it (each button shows that room's temperature at the cursor; the last picked room is remembered in the browser):
 
 - the room temperature from any sensor (green), optionally a second sensor in the same room (`temp2`) and other rooms for comparison (`also`, thin lines);
 - the planned setpoint as a dashed line and the comfort periods as a light orange background; the rest of the time is eco;
@@ -43,7 +43,7 @@ For rooms whose thermostats are not in Home Assistant (for example DEVIreg Touch
 
 The schedule is what you typed, not what the thermostat really did: if you change it on the thermostat, change it in the YAML too. A room without its own thermostat can take another room's schedule with `schedule_from: <room name>`. A room without `comfort` / `eco` / `schedule` is drawn without a setpoint. `battery` (optional) shows a warning next to the room name below 20 %.
 
-Schedule keys: `mon` … `sun`, or a range like `mon-fri` or `sat-sun`; each value is a list of `"HH:MM-HH:MM"` comfort periods (a period may cross midnight, like `"22:00-06:00"`). Time navigation, ranges and the cursor work as in the graph card, and the cursor moves across all rooms at once. Example: [examples/tech-eu-i-3-plus-rooms.yaml](examples/tech-eu-i-3-plus-rooms.yaml).
+Schedule keys: `mon` … `sun`, or a range like `mon-fri` or `sat-sun`; each value is a list of `"HH:MM-HH:MM"` comfort periods (a period may cross midnight, like `"22:00-06:00"`). Time navigation, ranges and the cursor work as in the graph card; the cursor's time is shown on the time axis and stays when you switch rooms. Example: [examples/tech-eu-i-3-plus-rooms.yaml](examples/tech-eu-i-3-plus-rooms.yaml).
 
 ## Install (HACS)
 

@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.4.2';
+const CARD_VERSION = '0.5.0';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -963,7 +963,7 @@ const R_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const R_COLORS = { temp: '#66bb6a', temp2: '#26c6da', c1: '#ffb300', c2: '#ab47bc', dhw: '#29b6f6', pump: '#9e9e9e', heater: '#ff7043' };
 const R_ALSO = ['#8d6e63', '#5c6bc0', '#ec407a', '#78909c'];
 const R_STRIP = 4; // px per status strip
-const RCH = { h: 128, l: 32, r: 34, t: 2, b: 18 };
+const RCH = { h: 200, l: 32, r: 34, t: 2, b: 18 };
 const R_BELOW = 0.5; // °C under the setpoint that counts as "not warm enough"
 const R_LOW_BATTERY = 20;
 
@@ -1007,17 +1007,27 @@ const R_STYLES = `
   .title { font-size: 1.15rem; font-weight: 600; margin-bottom: 8px; }
   .title:empty { display: none; }
   .muted { color: var(--secondary-text-color); }
-  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.85rem; margin-bottom: 4px; }
-  .head .ptime { color: var(--primary-color); font-weight: 600; }
-  .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.75rem; color: var(--secondary-text-color); margin-bottom: 6px; }
-  .legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: baseline; }
-  .room { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider-color, #ddd); }
-  .room:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .top .title { margin-bottom: 0; }
+  .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
+  .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; font-size: 0.75rem;
+    color: var(--secondary-text-color); margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider-color, #ddd); }
+  .legend span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .legend svg { width: 22px; height: 10px; flex: none; }
+  /* Room tiles: an even grid, name on top, temperature below. */
+  .tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .tabs button { font: inherit; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 6px 10px;
+    border-radius: 10px; cursor: pointer; text-align: left; border: 1px solid var(--divider-color, #ddd); background: none; color: var(--primary-text-color); }
+  .tabs .tn { font-size: 0.75rem; color: var(--secondary-text-color); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabs button b { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tabs button.on { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .tabs button.on .tn { color: inherit; opacity: 0.85; }
+  svg.chart .curtime rect { fill: var(--primary-color); }
+  svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
   /* The header must not change size while the cursor moves: values have a fixed width, and the
      second line never wraps (it is cut with «…» instead). */
   .rhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 0.85rem; }
-  .rname { font-weight: 600; font-size: 0.95rem; cursor: pointer; margin-right: auto; }
-  .rhead b, .rsub b { font-variant-numeric: tabular-nums; display: inline-block; min-width: 4.3em; text-align: right; }
+  .rhead b, .rsub b { font-variant-numeric: tabular-nums; display: inline-block; min-width: 4.3em; margin-left: 4px; }
   .rhead i, .rsub i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
   .rsub { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.5em; line-height: 1.5em; color: var(--secondary-text-color); }
   .rsub > span { margin-right: 12px; }
@@ -1092,7 +1102,7 @@ class TechEuI3RoomsCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 3 + 3 * (this._rooms ? this._rooms.length : 1);
+    return 8;
   }
 
   getGridOptions() {
@@ -1155,30 +1165,34 @@ class TechEuI3RoomsCard extends HTMLElement {
   _build() {
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     const c = this._config;
+    // Legend swatches drawn the way the marks look on the chart: line, dashed line, band, strip.
+    const sw = (inner) => `<svg viewBox="0 0 22 10" aria-hidden="true">${inner}</svg>`;
+    const line = (col, w, dash) => sw(`<line x1="1" y1="5" x2="21" y2="5" stroke="${col}" stroke-width="${w}"${dash ? ' stroke-dasharray="4 3"' : ''}/>`);
+    const strip = (col) => sw(`<rect x="1" y="3" width="20" height="4" rx="1" fill="${col}"/>`);
     const legend = [
-      [R_COLORS.temp, 'у кімнаті'],
-      ['var(--secondary-text-color)', 'задано (пунктир)'],
-      ['rgba(255,112,67,0.35)', 'комфорт (фон)'],
-      [R_COLORS.c1, 'вода контуру після клапана (права шкала)'],
-      ...(c.boiler_dhw ? [[R_COLORS.dhw, 'котел гріє бак']] : []),
-      ...(c.circuit1_pump || c.circuit2_pump ? [[R_COLORS.pump, 'насос контуру стоїть']] : []),
-      ...(this._rooms.some((r) => r.heater) ? [[R_COLORS.heater, 'дод. обігрів']] : []),
+      [line(R_COLORS.temp, 2.5), 'у кімнаті'],
+      [line('var(--secondary-text-color)', 1.5, true), 'задано за розкладом'],
+      [sw('<rect x="1" y="0" width="20" height="10" fill="#ff7043" opacity="0.25"/>'), 'період комфорту'],
+      [line(R_COLORS.c1, 1.5), 'вода контуру (права шкала)'],
+      ...(c.boiler_dhw ? [[strip(R_COLORS.dhw), 'котел гріє бак']] : []),
+      ...(c.circuit1_pump || c.circuit2_pump ? [[strip(R_COLORS.pump), 'насос контуру стоїть']] : []),
+      ...(this._rooms.some((r) => r.heater) ? [[strip(R_COLORS.heater), 'дод. обігрів']] : []),
     ];
     this.shadowRoot.innerHTML = `
       <style>${R_STYLES}</style>
       <ha-card>
-        <div class="title" id="title"></div>
+        <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span></div>
         <div id="graph">
-          <div class="head"><span class="ptime" id="ptime"></span><span class="muted" id="hint">Розклад — з YAML картки, не з термостата</span></div>
-          <div class="legend">${legend.map(([col, t]) => `<span><i style="background:${col}"></i>${esc(t)}</span>`).join('')}</div>
+          <div class="tabs" id="tabs">${this._rooms.map((r) => `<button data-room="${r.i}"><span class="tn">${esc(r.name)}</span><b id="tt${r.i}"></b></button>`).join('')}</div>
           <div class="graph-msg muted" id="graph-msg">Завантаження історії…</div>
           <div class="rooms" id="rooms">${this._rooms.map((r) => `
-            <div class="room">
+            <div class="room" id="room${r.i}">
               <div class="rhead" id="rh${r.i}"></div>
               <div class="rsub" id="rsub${r.i}"></div>
               <svg class="chart" id="ch${r.i}" data-i="${r.i}"></svg>
               <div class="rstats" id="rs${r.i}"></div>
             </div>`).join('')}</div>
+          <div class="legend">${legend.map(([icon, t]) => `<span>${icon}${esc(t)}</span>`).join('')}</div>
           <div class="graph-bottom">
             <div class="nav">
               <button id="nav-prev" aria-label="Назад"><ha-icon icon="mdi:chevron-left"></ha-icon></button>
@@ -1191,6 +1205,19 @@ class TechEuI3RoomsCard extends HTMLElement {
       </ha-card>`;
     this._el('title').textContent = c.title || '';
     this._el('ranges').innerHTML = G_RANGES.map((h) => `<button data-h="${h}">${h} год</button>`).join('');
+    // One room at a time; the choice is kept in the browser (per card title).
+    let saved = null;
+    try {
+      saved = localStorage.getItem(this._selKey());
+    } catch (e) {
+      /* private mode */
+    }
+    const found = this._rooms.find((r) => r.name === saved);
+    this._selRoom(found ? found.i : 0, false);
+    this._el('tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-room]');
+      if (b) this._selRoom(Number(b.dataset.room), true);
+    });
     const box = this._el('rooms');
     if (this._ro) this._ro.disconnect();
     if (window.ResizeObserver) {
@@ -1232,6 +1259,24 @@ class TechEuI3RoomsCard extends HTMLElement {
       this._drawGraph();
     });
     this._built = true;
+  }
+
+  _selKey() {
+    return `${ROOMS_TAG}:room:${this._config.title || ''}`;
+  }
+
+  _selRoom(i, save) {
+    this._room = i;
+    for (const r of this._rooms) {
+      this._el(`room${r.i}`).hidden = r.i !== i;
+      this.shadowRoot.querySelector(`[data-room="${r.i}"]`).classList.toggle('on', r.i === i);
+    }
+    if (!save) return;
+    try {
+      localStorage.setItem(this._selKey(), this._rooms[i].name);
+    } catch (e) {
+      /* private mode */
+    }
   }
 
   async _fetchHistory(start, end) {
@@ -1447,6 +1492,8 @@ class TechEuI3RoomsCard extends HTMLElement {
       if (room2.length) svg += `<path d="${path(room2, YT, 30 * 60000)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
       svg += `<path d="${path(room, YT, 30 * 60000)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round"/>`;
       svg += `<line class="cursor" id="cur${r.i}" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
+      // The cursor's time on the time axis, over the tick labels.
+      svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RCH.h - 16}" width="38" height="15" rx="4"/><text y="${RCH.h - 5}" text-anchor="middle"></text></g>`;
       const chart = this._el(`ch${r.i}`);
       chart.setAttribute('viewBox', `0 0 ${W} ${RCH.h}`);
       chart.innerHTML = svg;
@@ -1503,19 +1550,28 @@ class TechEuI3RoomsCard extends HTMLElement {
     const dhw = c.boiler_dhw && valueAt(hist[c.boiler_dhw], t) === 1;
     for (const r of this._rooms) {
       const cur = this._el(`cur${r.i}`);
-      if (cur) {
-        if (sel == null) cur.setAttribute('visibility', 'hidden');
-        else {
+      const ct = this._el(`ct${r.i}`);
+      if (cur && ct) {
+        if (sel == null) {
+          cur.setAttribute('visibility', 'hidden');
+          ct.setAttribute('visibility', 'hidden');
+        } else {
           cur.setAttribute('x1', x);
           cur.setAttribute('x2', x);
           cur.setAttribute('visibility', 'visible');
+          const cx = Math.min(Math.max(+x, RCH.l + 19), this._geo.w - RCH.r - 19);
+          ct.querySelector('rect').setAttribute('x', (cx - 19).toFixed(1));
+          const txt = ct.querySelector('text');
+          txt.setAttribute('x', cx.toFixed(1));
+          txt.textContent = hhmm(new Date(sel));
+          ct.setAttribute('visibility', 'visible');
         }
       }
+      this._setText(`tt${r.i}`, fmtNum(valueAt(hist[r.temp], t)) + '°');
       const v = this._view.rooms[r.i] || { comfortRuns: [], setPts: [] };
       const item = (col, label, val, entity) =>
         `<span${entity ? ` data-entity="${esc(entity)}"` : ''}><i style="background:${col}"></i>${esc(label)} <b>${esc(val)}</b></span>`;
-      let html = `<span class="rname" data-entity="${esc(r.temp)}">${esc(r.name)}</span>`;
-      html += item(R_COLORS.temp, r.temp2 ? r.label || 'кімната' : '', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp);
+      let html = item(R_COLORS.temp, r.temp2 ? r.label || 'кімната' : 'у кімнаті', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp);
       if (r.temp2) html += item(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2);
       r.also.forEach((a, k) => {
         html += item(R_ALSO[k % R_ALSO.length], a.name || a.entity, fmtUnit(valueAt(hist[a.entity], t), '°C'), a.entity);
