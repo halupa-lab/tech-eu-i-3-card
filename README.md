@@ -27,6 +27,7 @@ The integration polls eModul every 60 seconds, so values can be up to about a mi
 - Supply and circuit lines are drawn lightly smoothed (about 6–10 minutes); the values under the cursor and the totals use the raw data.
 - ‹ › step back and forward in time (with 24 h by calendar days); tap the date to return to the live view. How far back depends on the recorder (`purge_keep_days`, 10 days by default).
 - Move the mouse or a finger over the graph to see the values at that moment; tap a name to hide or show its line. Gaps mean no data (eModul did not answer).
+- The ⛶ button next to the time opens the graph large, over the dashboard (the rooms card has it too). It keeps the period and hidden lines; close it with ✕, Esc or a click outside.
 - The integration polls eModul every 60 seconds and HA stores a value only when it changes, so the graph is about one minute fine at best.
 
 Same keys as the main card, so the YAML can be copied; only the keys of the lines are used. Example: [examples/tech-eu-i-3-plus-graph.yaml](examples/tech-eu-i-3-plus-graph.yaml).

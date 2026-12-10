@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.6';
+const CARD_VERSION = '0.5.7';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -432,6 +432,61 @@ const G_DHW_H = 6;
 const gConv = (k, s) => (k === G_DHW ? (s === 'on' ? 1 : s === 'off' ? 0 : null) : parseNum(s));
 const GCH = { h: 220, l: 30, r: 34, t: 8, b: 22 };
 
+// Chart height: the base one on the dashboard, most of the window in the large view (extra = the rest of the card).
+// The rest of the card is measured after each draw, so the large view fills the window exactly.
+const chartH = (card, base, extra) => (card._big ? Math.max(base, Math.round(window.innerHeight * 0.96 - (card._bigExtra ?? extra))) : base);
+
+// Large view: the same card type, opened over the dashboard. It keeps the period, position, hidden lines and room.
+function openBig(card) {
+  if (card._bigCard) return;
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;padding:2vh 2vw;box-sizing:border-box;';
+  const big = document.createElement(card.localName);
+  big._big = true;
+  big.style.cssText = 'display:block;width:min(1600px,96vw);height:auto;max-height:96vh;overflow:auto;border-radius:var(--ha-card-border-radius,12px);';
+  big.setConfig(card._config);
+  const draw = big._drawGraph;
+  big._drawGraph = function () {
+    draw.call(this);
+    const chart = [...this.shadowRoot.querySelectorAll('svg.chart')].find((el) => el.getBoundingClientRect().height > 0);
+    if (!chart) return;
+    const hc = this.shadowRoot.querySelector('ha-card');
+    hc.style.height = 'auto'; // on the dashboard the card fills its grid cell; here it is as tall as its content
+    const extra = Math.round(hc.getBoundingClientRect().height - chart.getBoundingClientRect().height);
+    if (Math.abs(extra - (this._bigExtra ?? -99)) > 3) {
+      this._bigExtra = extra;
+      requestAnimationFrame(() => this._drawGraph());
+    }
+  };
+  const onResize = () => big._drawGraph();
+  big._hours = card._hours;
+  big._end = card._end;
+  big._off = new Set(card._off);
+  if (card._room != null) big._bigRoom = card._room;
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  const close = () => {
+    ov.remove();
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', onResize);
+    card._bigCard = null;
+    card._off = new Set(big._off);
+    if (card._room != null && big._room != null) card._selRoom(big._room, false);
+    card._drawGraph();
+  };
+  big._bigClose = close;
+  ov.addEventListener('click', (e) => {
+    if (e.target === ov) close();
+  });
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('resize', onResize);
+  ov.appendChild(big);
+  document.body.appendChild(ov);
+  card._bigCard = big;
+  if (card._hass) big.hass = card._hass;
+}
+
 const fmtMin = (ms) => {
   const total = Math.round(ms / 60000);
   const hh = Math.floor(total / 60);
@@ -450,6 +505,8 @@ const G_STYLES = `
   .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
   .top .title { margin-bottom: 0; }
   .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
+  .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
+  .expand:hover { color: var(--primary-text-color); background: var(--secondary-background-color, rgba(127,127,127,0.15)); }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
   .pinfo div { display: flex; justify-content: space-between; gap: 8px; }
@@ -525,6 +582,7 @@ class TechEuI3GraphCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (this._config) this._render();
+    if (this._bigCard) this._bigCard.hass = hass;
   }
 
   getCardSize() {
@@ -567,7 +625,7 @@ class TechEuI3GraphCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>${G_STYLES}</style>
       <ha-card>
-        <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span></div>
+        <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span><button class="expand" id="expand" aria-label="${this._big ? 'Закрити' : 'Розгорнути'}"><ha-icon icon="${this._big ? 'mdi:close' : 'mdi:arrow-expand'}"></ha-icon></button></div>
         <div class="graph nodata" id="graph">
           <div class="pinfo" id="pinfo"></div>
           <div class="phint muted" id="phint"></div>
@@ -585,6 +643,7 @@ class TechEuI3GraphCard extends HTMLElement {
       </ha-card>`;
     this._el('title').textContent = this._config.title || '';
     this._el('ranges').innerHTML = G_RANGES.map((h) => `<button data-h="${h}">${h} год</button>`).join('');
+    this._el('expand').addEventListener('click', () => (this._big ? this._bigClose() : openBig(this)));
     const box = this._el('chartbox');
     if (this._ro) this._ro.disconnect();
     if (window.ResizeObserver) {
@@ -813,7 +872,8 @@ class TechEuI3GraphCard extends HTMLElement {
     const t1 = src.t1;
     const t0 = t1 - this._hours * 3600 * 1000;
     const pw = W - GCH.l - GCH.r;
-    const ph = GCH.h - GCH.t - GCH.b;
+    const GH = chartH(this, GCH.h, 330);
+    const ph = GH - GCH.t - GCH.b;
     const X = (t) => GCH.l + ((t - t0) / (t1 - t0)) * pw;
     this._geo = { t0, t1, pw, w: W };
     if (this._selT != null && this._selT < t0) this._selT = null;
@@ -885,7 +945,7 @@ class TechEuI3GraphCard extends HTMLElement {
       const x = X(d.getTime());
       if (x < GCH.l + 15 || x > W - GCH.r - 15) continue;
       svg += `<line class="grid tick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${GCH.t}" y2="${GCH.t + ph}"/>`;
-      svg += `<text x="${x.toFixed(1)}" y="${GCH.h - 6}" text-anchor="middle">${hhmm(d)}</text>`;
+      svg += `<text x="${x.toFixed(1)}" y="${GH - 6}" text-anchor="middle">${hhmm(d)}</text>`;
     }
 
     for (const s of visible) {
@@ -901,9 +961,9 @@ class TechEuI3GraphCard extends HTMLElement {
     }
     svg += `<line class="cursor" id="cursor" x1="0" x2="0" y1="${GCH.t}" y2="${GCH.t + ph}" visibility="hidden"/>`;
     // The cursor's time on the time axis, over the tick labels (as on the rooms card).
-    svg += `<g class="curtime" id="curtime" visibility="hidden"><rect y="${GCH.h - 18}" width="38" height="16" rx="4"/><text y="${GCH.h - 6}" text-anchor="middle"></text></g>`;
+    svg += `<g class="curtime" id="curtime" visibility="hidden"><rect y="${GH - 18}" width="38" height="16" rx="4"/><text y="${GH - 6}" text-anchor="middle"></text></g>`;
     const chart = this._el('chart');
-    chart.setAttribute('viewBox', `0 0 ${W} ${GCH.h}`);
+    chart.setAttribute('viewBox', `0 0 ${W} ${GH}`);
     chart.innerHTML = svg;
     this._showPoint();
   }
@@ -1045,6 +1105,8 @@ const R_STYLES = `
   .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
   .top .title { margin-bottom: 0; }
   .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
+  .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
+  .expand:hover { color: var(--primary-text-color); background: var(--secondary-background-color, rgba(127,127,127,0.15)); }
   .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; font-size: 0.75rem;
     color: var(--secondary-text-color); margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider-color, #ddd); }
   .legend span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -1153,6 +1215,7 @@ class TechEuI3RoomsCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (this._config) this._render();
+    if (this._bigCard) this._bigCard.hass = hass;
   }
 
   getCardSize() {
@@ -1235,7 +1298,7 @@ class TechEuI3RoomsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>${R_STYLES}</style>
       <ha-card>
-        <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span></div>
+        <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span><button class="expand" id="expand" aria-label="${this._big ? 'Закрити' : 'Розгорнути'}"><ha-icon icon="${this._big ? 'mdi:close' : 'mdi:arrow-expand'}"></ha-icon></button></div>
         <div id="graph">
           <div class="tabs" id="tabs">${this._rooms.map((r) => `<button data-room="${r.i}"><span class="tn">${esc(r.name)}</span><b id="tt${r.i}"></b></button>`).join('')}</div>
           <div class="graph-msg muted" id="graph-msg">Завантаження історії…</div>
@@ -1267,7 +1330,8 @@ class TechEuI3RoomsCard extends HTMLElement {
       /* private mode */
     }
     const found = this._rooms.find((r) => r.name === saved);
-    this._selRoom(found ? found.i : 0, false);
+    this._selRoom(this._bigRoom != null ? this._bigRoom : found ? found.i : 0, false);
+    this._el('expand').addEventListener('click', () => (this._big ? this._bigClose() : openBig(this)));
     this._el('tabs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-room]');
       if (b) this._selRoom(Number(b.dataset.room), true);
@@ -1481,13 +1545,14 @@ class TechEuI3RoomsCard extends HTMLElement {
     for (; d.getTime() <= t1; d.setMinutes(d.getMinutes() + stepMin)) ticks.push(d.getTime());
 
     this._view = { t0, t1, dhwRuns, pumpOff, rooms: {} };
+    const RH = chartH(this, RCH.h, 520);
     for (const r of this._rooms) {
       const strips = [];
       if (c.boiler_dhw) strips.push(['dhw', dhwRuns]);
       if (r.circuit && pumpOff[r.circuit]) strips.push(['pump', pumpOff[r.circuit]]);
       if (r.heater) strips.push(['heater', runsOf(hist[r.heater])]);
       const top = RCH.t + strips.length * (R_STRIP + 1) + (strips.length ? 2 : 0);
-      const ph = RCH.h - top - RCH.b;
+      const ph = RH - top - RCH.b;
       const comfortRuns = this._comfortRuns(r, t0, t1);
       const setPts = this._setPts(r, comfortRuns, t0, t1);
       const room = inWin(hist[r.temp]);
@@ -1538,7 +1603,7 @@ class TechEuI3RoomsCard extends HTMLElement {
         const x = X(t);
         if (x < RCH.l + 15 || x > W - RCH.r - 15) continue;
         // No vertical time lines here: they looked like the dashed setpoint line.
-        svg += `<text x="${x.toFixed(1)}" y="${RCH.h - 5}" text-anchor="middle">${hhmm(new Date(t))}</text>`;
+        svg += `<text x="${x.toFixed(1)}" y="${RH - 5}" text-anchor="middle">${hhmm(new Date(t))}</text>`;
       }
       const path = (pts, yf, gap) => linePath(pts, X, yf, RCH.l, W - RCH.r, gap);
       // Smoothed lines: ~300 samples over the window; rooms over at least 30 min, the circuit water lightly.
@@ -1557,9 +1622,9 @@ class TechEuI3RoomsCard extends HTMLElement {
       if (!off('temp')) svg += `<path d="${path(sm(room, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
       svg += `<line class="cursor" id="cur${r.i}" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
       // The cursor's time on the time axis, over the tick labels.
-      svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RCH.h - 16}" width="38" height="15" rx="4"/><text y="${RCH.h - 5}" text-anchor="middle"></text></g>`;
+      svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RH - 16}" width="38" height="15" rx="4"/><text y="${RH - 5}" text-anchor="middle"></text></g>`;
       const chart = this._el(`ch${r.i}`);
-      chart.setAttribute('viewBox', `0 0 ${W} ${RCH.h}`);
+      chart.setAttribute('viewBox', `0 0 ${W} ${RH}`);
       chart.innerHTML = svg;
 
       this._view.rooms[r.i] = { comfortRuns, setPts };
