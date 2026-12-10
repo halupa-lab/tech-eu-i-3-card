@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.14';
+const CARD_VERSION = '0.5.15';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -598,6 +598,8 @@ const G_STYLES = `
   .graph-msg:empty { display: none; }
   .graph.loading svg.chart, .graph.loading .pinfo { opacity: 0.35; transition: opacity 0.2s; }
   .graph.nodata .pinfo, .graph.nodata .phint { visibility: hidden; }
+  .graph.stub svg.chart { opacity: 0.35; }
+  .graph.stub .full-stats { visibility: hidden; }
   /* Time each valve stood fully open in the period shown. */
   .full-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .full-stats:empty { display: none; }
@@ -784,6 +786,16 @@ class TechEuI3GraphCard extends HTMLElement {
     return hist;
   }
 
+  _stubHist() {
+    const now = Date.now() - 1;
+    const hist = {};
+    for (const k of this._keys()) {
+      const st = this._hass.states[this._config[k]];
+      hist[k] = st ? [[now, gConv(k, st.state)]] : [];
+    }
+    return hist;
+  }
+
   async _loadHistory() {
     if (this._loading || !this._hass.callWS) return;
     this._loading = true;
@@ -826,7 +838,12 @@ class TechEuI3GraphCard extends HTMLElement {
   }
 
   _src() {
-    if (this._end == null) return this._hist ? { hist: this._hist, t1: Date.now(), live: true } : null;
+    if (this._end == null) {
+      if (this._hist) return { hist: this._hist, t1: Date.now(), live: true };
+      // Until the history arrives (or if it fails): the current values only, so the card already has its
+      // final height and the values above the chart; no lines or totals are drawn from them.
+      return this._hass && this._hass.states ? { hist: this._stubHist(), t1: Date.now(), live: true, stub: true } : null;
+    }
     const p = this._past;
     if (p && p.end === this._end && p.h === this._hours) return p.hist ? { hist: p.hist, t1: p.end, live: false } : null;
     return null;
@@ -872,6 +889,8 @@ class TechEuI3GraphCard extends HTMLElement {
   _update() {
     if (Date.now() - this._histAt > G_REFETCH_MS) {
       this._loadHistory();
+      // First load: draw the current values at once, so the card does not change height later.
+      if (!this._hist && !this._geo) this._drawGraph();
       return;
     }
     if (!this._hist) return;
@@ -926,9 +945,11 @@ class TechEuI3GraphCard extends HTMLElement {
     const src = this._src();
     const pastErr = this._end != null && this._past && this._past.error && this._past.end === this._end;
     const err = this._end == null ? this._graphError : pastErr;
-    this._setText('graph-msg', err ? 'Історія недоступна' : src ? '' : 'Завантаження історії…');
+    const stub = !!(src && src.stub);
+    this._setText('graph-msg', err ? 'Історія недоступна' : src && !stub ? '' : 'Завантаження історії…');
     this._setClass('graph', 'nodata', !src && !this._geo);
     this._setClass('graph', 'loading', !src && !!this._geo);
+    this._setClass('graph', 'stub', stub);
     for (const b of this._el('ranges').children) {
       const on = Number(b.dataset.h) === this._hours;
       if (b.classList.contains('on') !== on) b.classList.toggle('on', on);
@@ -1057,7 +1078,7 @@ class TechEuI3GraphCard extends HTMLElement {
     const src = this._src();
     if (!src || !this._geo) return;
     const hist = src.hist;
-    const sel = this._selT;
+    const sel = src.stub ? null : this._selT;
     const t = sel != null ? sel : src.live ? Date.now() : src.t1 - 1;
     const cursor = this._el('cursor');
     const ct = this._el('curtime');
@@ -1255,7 +1276,12 @@ const R_STYLES = `
   svg.chart .comfort { fill: #ff7043; opacity: 0.1; }
   svg.chart .set { stroke: var(--secondary-text-color); stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
   svg.chart .cursor { stroke: var(--primary-color); stroke-width: 1.5; stroke-dasharray: 5 4; }
-  .graph-msg { text-align: center; font-size: 0.85rem; padding: 24px 0; }
+  .rooms { position: relative; }
+  .graph-msg { position: absolute; top: 55%; left: 50%; transform: translate(-50%, -50%); white-space: nowrap; z-index: 1;
+    padding: 4px 12px; border-radius: 8px; font-size: 0.85rem; pointer-events: none;
+    background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); }
+  .stub svg.chart { opacity: 0.35; }
+  .stub .rstats { visibility: hidden; }
   .graph-msg:empty { display: none; }
   .loading .rooms { opacity: 0.35; transition: opacity 0.2s; }
   .graph-bottom { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -1372,6 +1398,16 @@ class TechEuI3RoomsCard extends HTMLElement {
     return this._isBinary(id) ? rConv(s) : parseNum(s);
   }
 
+  _stubHist() {
+    const now = Date.now() - 1;
+    const hist = {};
+    for (const id of this._ids()) {
+      const st = this._hass.states[id];
+      hist[id] = st ? [[now, this._conv(id, st.state)]] : [];
+    }
+    return hist;
+  }
+
   _render() {
     if (!this._built) this._build();
     this._update();
@@ -1398,8 +1434,7 @@ class TechEuI3RoomsCard extends HTMLElement {
         <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span><button class="expand" id="expand" aria-label="${this._big ? 'Закрити' : 'Розгорнути'}"><ha-icon icon="${this._big ? 'mdi:close' : 'mdi:arrow-expand'}"></ha-icon></button></div>
         <div id="graph">
           <div class="tabs" id="tabs">${this._rooms.map((r) => `<button data-room="${r.i}"><span class="tn">${esc(r.name)}</span><b id="tt${r.i}"></b></button>`).join('')}</div>
-          <div class="graph-msg muted" id="graph-msg">Завантаження історії…</div>
-          <div class="rooms" id="rooms">${this._rooms.map((r) => `
+          <div class="rooms" id="rooms"><div class="graph-msg muted" id="graph-msg">Завантаження історії…</div>${this._rooms.map((r) => `
             <div class="room" id="room${r.i}">
               <div class="rhead" id="rh${r.i}"></div>
               <div class="rsub" id="rsub${r.i}"></div>
@@ -1556,6 +1591,8 @@ class TechEuI3RoomsCard extends HTMLElement {
   _update() {
     if (Date.now() - this._histAt > G_REFETCH_MS) {
       this._loadHistory();
+      // First load: draw the current values at once, so the card does not change height later.
+      if (!this._hist && !this._geo) this._drawGraph();
       return;
     }
     if (!this._hist) return;
@@ -1618,8 +1655,10 @@ class TechEuI3RoomsCard extends HTMLElement {
     const src = this._src();
     const pastErr = this._end != null && this._past && this._past.error && this._past.end === this._end;
     const err = this._end == null ? this._graphError : pastErr;
-    this._setText('graph-msg', err ? 'Історія недоступна' : src ? '' : this._geo ? '' : 'Завантаження історії…');
+    const stub = !!(src && src.stub);
+    this._setText('graph-msg', err ? 'Історія недоступна' : stub || (!src && !this._geo) ? 'Завантаження історії…' : '');
     this._el('graph').classList.toggle('loading', !src && !!this._geo);
+    this._el('graph').classList.toggle('stub', stub);
     for (const b of this._el('ranges').children) {
       const on = Number(b.dataset.h) === this._hours;
       if (b.classList.contains('on') !== on) b.classList.toggle('on', on);
@@ -1805,7 +1844,7 @@ class TechEuI3RoomsCard extends HTMLElement {
     if (!src || !this._geo || !this._view) return;
     const hist = src.hist;
     const c = this._config;
-    const sel = this._selT;
+    const sel = src.stub ? null : this._selT;
     const t = sel != null ? sel : src.live ? Date.now() : src.t1 - 1;
     this._setText('ptime', sel != null ? hhmm(new Date(sel)) : src.live ? 'Зараз' : this._endTxt());
     const x = (RCH.l + ((t - this._geo.t0) / (this._geo.t1 - this._geo.t0)) * this._geo.pw).toFixed(1);
