@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.17';
+const CARD_VERSION = '0.5.18';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -582,7 +582,9 @@ const G_STYLES = `
   .pinfo [data-line]:hover { background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
   .pinfo .off { opacity: 0.35; }
   .pinfo .off span { text-decoration: line-through; }
-  .pinfo i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .pinfo i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 10px 0 3px; }
+  .pinfo i.strip { width: 14px; height: ${G_DHW_H}px; border-radius: 1px; background: ${G_DHW_COLOR}; opacity: 0.8; margin: 0 7px 1px 0; vertical-align: middle; }
+  .pinfo i.strip.pump { background: ${G_PUMP_COLOR}; }
   .pinfo b { color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
   .phint { font-size: 0.85rem; color: var(--secondary-text-color); margin-bottom: 6px; }
   .phint [data-line] { display: inline-flex; align-items: center; cursor: pointer; border-radius: 6px; padding: 1px 4px; margin: 0 -4px; }
@@ -1140,18 +1142,14 @@ class TechEuI3GraphCard extends HTMLElement {
         const v = dhw ? 'гріє бак' : fmt(s, valueAt(hist[s.key], t));
         return `<div data-line="${s.key}" class="${off(s.key)}"><span><i style="background:${s.color}"></i>${s.label}</span><b>${esc(v)}</b></div>`;
       }).join('');
-    if (html !== this._pinfoHtml) {
-      this._pinfoHtml = html;
-      this._el('pinfo').innerHTML = html;
-    }
-    // The DHW strip has its own key: a piece of the strip and a name; a tap hides or shows the strip.
-    let key = this._config[G_DHW] ? `<span data-line="dhw" class="${off('dhw')}"><i class="strip"></i><span>Котел гріє бак ГВП</span></span>` : '';
-    for (const k of G_PUMPS) {
-      if (this._config[k]) key += `<span data-line="${k}" class="${off(k)}"><i class="strip pump"></i><span>Насос ${k.charAt(7)} стоїть</span></span>`;
-    }
-    if (key !== this._keyHtml) {
-      this._keyHtml = key;
-      this._el('phint').innerHTML = key;
+    // The strips' keys go into the same grid, after the values: a piece of the strip and a name;
+    // a tap hides or shows the strip.
+    const key = (k, cls, name) => `<div data-line="${k}" class="${off(k)}"><span><i class="strip${cls}"></i>${name}</span></div>`;
+    let keys = this._config[G_DHW] ? key('dhw', '', 'Котел гріє бак ГВП') : '';
+    for (const k of G_PUMPS) if (this._config[k]) keys += key(k, ' pump', `Насос ${k.charAt(7)} стоїть`);
+    if (html + keys !== this._pinfoHtml) {
+      this._pinfoHtml = html + keys;
+      this._el('pinfo').innerHTML = html + keys;
     }
   }
 }
