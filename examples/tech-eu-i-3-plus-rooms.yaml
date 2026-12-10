@@ -47,17 +47,21 @@ rooms:
     temp: sensor.termometr_spalnia_l_i_temperatura
     temp2: sensor.termometr_spalnia_l_i_antresol_temperatura
     label2: антресоль
-    battery: sensor.termometr_spalnia_l_i_batareia
+    # One battery or a list, in the order of the sensors (temp, then temp2).
+    battery:
+      - sensor.termometr_spalnia_l_i_batareia
+      - sensor.termometr_spalnia_l_i_antresol_batareia
     circuit: 1
     comfort: 21
     eco: 19
     schedule:
       mon-fri: ["06:00-09:00", "18:00-21:00"]
       sat-sun: ["06:00-21:00"]
-  # No floor loop: warmed from the living room up the stairs.
+  # No floor loop: warmed from the living room up the stairs, so it shows the living room's circuit.
   - name: Мансарда
     temp: sensor.termometr_mansarda_temperatura
     battery: sensor.termometr_mansarda_batareia
+    circuit: 2
     also:
       - entity: sensor.termometr_vitalnia_temperatura
         name: вітальня

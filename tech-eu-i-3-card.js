@@ -1001,6 +1001,34 @@ const rConv = (s) => {
   return Number.isFinite(v) ? (v > 5 ? 1 : 0) : null; // a power sensor: above 5 W = heating
 };
 
+// A smoothed copy of a sensor series for drawing: sampled every stepMs (straight lines between the
+// reported values, the last value held to `end`), then a centred moving average over winMs.
+// null (unavailable) stays a break. The values under the cursor and the stats use the raw series.
+const rSmooth = (pts, t0, end, stepMs, winMs) => {
+  if (!pts.length) return [];
+  const start = Math.max(t0, pts[0][0]);
+  const raw = [];
+  let i = 0;
+  for (let t = start; t <= end; t += stepMs) {
+    while (i + 1 < pts.length && pts[i + 1][0] <= t) i++;
+    const [ta, va] = pts[i];
+    const next = pts[i + 1];
+    if (va == null || ta > t) raw.push([t, null]);
+    else if (next && next[1] != null) raw.push([t, va + ((next[1] - va) * (t - ta)) / (next[0] - ta)]);
+    else raw.push([t, va]);
+  }
+  const half = Math.max(0, Math.round(winMs / stepMs / 2));
+  return raw.map(([t, v], k) => {
+    if (v == null) return [t, null];
+    let sum = 0;
+    let n = 0;
+    for (let j = Math.max(0, k - half); j <= Math.min(raw.length - 1, k + half); j++) {
+      if (raw[j][1] != null) { sum += raw[j][1]; n++; }
+    }
+    return [t, sum / n];
+  });
+};
+
 const R_STYLES = `
   :host { display: block; height: 100%; }
   ha-card { display: block; height: 100%; box-sizing: border-box; padding: 16px; container-type: inline-size; color: var(--primary-text-color); }
@@ -1024,11 +1052,12 @@ const R_STYLES = `
   .tabs button.on .tn { color: inherit; opacity: 0.85; }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
-  /* The values above the chart: the same four cells for every room (room, second sensor or other
-     room, setpoint, circuit water), empty cells keep their place, so neither the cursor nor a room
-     switch changes the height. Two columns on a narrow card. The notes line has a fixed height. */
+  /* The values above the chart: up to four cells (room, setpoint, second sensor or other room,
+     circuit water), one row on a wide card; neither the cursor nor a room switch changes the height.
+     The notes line has a fixed height. */
   .rhead { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 10px; }
-  @container (max-width: 380px) { .rhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* Narrow: 2 × 2, and always room for two rows, so a room with fewer values keeps the height. */
+  @container (max-width: 380px) { .rhead { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: calc(5rem + 4px); } }
   .cell { display: flex; flex-direction: column; min-width: 0; min-height: 2.5rem; }
   .cell .cl { font-size: 0.72rem; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cell .cl i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
@@ -1488,13 +1517,18 @@ class TechEuI3RoomsCard extends HTMLElement {
         svg += `<text x="${x.toFixed(1)}" y="${RCH.h - 5}" text-anchor="middle">${hhmm(new Date(t))}</text>`;
       }
       const path = (pts, yf, gap) => linePath(pts, X, yf, RCH.l, W - RCH.r, gap);
-      if (circ.length) svg += `<path d="${path(circ, YC, 15 * 60000)}" fill="none" stroke="${R_COLORS[`c${r.circuit}`]}" stroke-width="1" opacity="0.7"/>`;
+      // Smoothed lines: ~300 samples over the window; rooms over at least 30 min, the circuit water lightly.
+      const stepMs = Math.max(60000, (t1 - t0) / 300);
+      const end = Math.min(t1, Date.now());
+      const sm = (pts, win) => rSmooth(pts, t0, end, stepMs, Math.max(win, 2 * stepMs));
+      const smGap = stepMs * 1.5;
+      if (circ.length) svg += `<path d="${path(sm(circ, 6 * 60000), YC, smGap)}" fill="none" stroke="${R_COLORS[`c${r.circuit}`]}" stroke-width="1" opacity="0.7"/>`;
       if (setPts.length) svg += `<path class="set" d="${path(setPts, YT, 0)}"/>`;
       also.forEach((pts, k) => {
-        svg += `<path d="${path(pts, YT, 30 * 60000)}" fill="none" stroke="${R_ALSO[k % R_ALSO.length]}" stroke-width="1.1" opacity="0.8"/>`;
+        svg += `<path d="${path(sm(pts, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_ALSO[k % R_ALSO.length]}" stroke-width="1.1" opacity="0.8"/>`;
       });
-      if (room2.length) svg += `<path d="${path(room2, YT, 30 * 60000)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
-      svg += `<path d="${path(room, YT, 30 * 60000)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round"/>`;
+      if (room2.length) svg += `<path d="${path(sm(room2, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
+      svg += `<path d="${path(sm(room, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
       svg += `<line class="cursor" id="cur${r.i}" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
       // The cursor's time on the time axis, over the tick labels.
       svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RCH.h - 16}" width="38" height="15" rx="4"/><text y="${RCH.h - 5}" text-anchor="middle"></text></g>`;
@@ -1575,16 +1609,16 @@ class TechEuI3RoomsCard extends HTMLElement {
       const v = this._view.rooms[r.i] || { comfortRuns: [], setPts: [] };
       const cell = (col, label, val, entity) =>
         `<div class="cell"${entity ? ` data-entity="${esc(entity)}"` : ''}><span class="cl">${col ? `<i style="background:${col}"></i>` : ''}${esc(label)}</span><b>${esc(val)}</b></div>`;
+      // Cells left to right: room, setpoint, second sensor (or another room), circuit; missing ones are skipped.
       const cells = [cell(R_COLORS.temp, r.label || 'у кімнаті', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp)];
-      if (r.temp2) cells.push(cell(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2));
-      else if (r.also.length) cells.push(cell(R_ALSO[0], r.also[0].name || r.also[0].entity, fmtUnit(valueAt(hist[r.also[0].entity], t), '°C'), r.also[0].entity));
-      else cells.push('<div class="cell"></div>');
       if (r.comfort != null) {
         const comfort = this._inRuns(v.comfortRuns, t);
         cells.push(cell(null, `задано · ${comfort ? 'комфорт' : 'еко'}`, `${fmtNum(comfort ? r.comfort : r.eco)} °C`, null));
-      } else cells.push('<div class="cell"></div>');
+      }
+      if (r.temp2) cells.push(cell(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2));
+      else if (r.also.length) cells.push(cell(R_ALSO[0], r.also[0].name || r.also[0].entity, fmtUnit(valueAt(hist[r.also[0].entity], t), '°C'), r.also[0].entity));
       const cKey = r.circuit ? c[`circuit${r.circuit}_temp`] : null;
-      cells.push(cKey ? cell(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey) : '<div class="cell"></div>');
+      if (cKey) cells.push(cell(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey));
       const html = cells.join('');
       this._setHtml(this._el(`rh${r.i}`), html);
       // Second line: what else is going on. Fixed height, never wraps.
@@ -1593,10 +1627,15 @@ class TechEuI3RoomsCard extends HTMLElement {
       if (dhw) notes.push('котел гріє бак');
       const pKey = r.circuit ? c[`circuit${r.circuit}_pump`] : null;
       if (pKey && valueAt(hist[pKey], t) === 0) notes.push('насос стоїть');
-      if (r.heater && valueAt(hist[r.heater], t) === 1) notes.push(r.heater_name || 'дод. обігрів');
-      if (r.schedule_from) notes.push(`розклад: ${r.schedule_from}`);
-      const bat = r.battery && this._hass.states[r.battery] ? parseNum(this._hass.states[r.battery].state) : null;
-      if (bat != null && bat < R_LOW_BATTERY) notes.push(`<span class="warn">батарея ${Math.round(bat)} %</span>`);
+      if (r.heater && valueAt(hist[r.heater], t) === 1) notes.push(`${r.heater_name || 'дод. обігрів'} працює`);
+      // `battery`: one entity or a list in the order of the sensors (temp, then temp2).
+      const bats = [].concat(r.battery || []);
+      bats.forEach((id, k) => {
+        const bat = typeof id === 'string' && this._hass.states[id] ? parseNum(this._hass.states[id].state) : null;
+        if (bat == null || bat >= R_LOW_BATTERY) return;
+        const who = bats.length > 1 ? ` (${esc(k === 0 ? r.label || 'у кімнаті' : r.label2 || 'датчик 2')})` : '';
+        notes.push(`<span class="warn">батарея ${Math.round(bat)} %${who}</span>`);
+      });
       if (notes.length) sub += `<span>${notes.map((n) => (n.startsWith('<span') ? n : esc(n))).join(' · ')}</span>`;
       this._setHtml(this._el(`rsub${r.i}`), sub);
     }

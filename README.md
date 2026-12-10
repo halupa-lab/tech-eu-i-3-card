@@ -41,7 +41,7 @@ For rooms whose thermostats are not in Home Assistant (for example DEVIreg Touch
 - strips along the top: the boiler heats the DHW tank (`boiler_dhw`, blue), the circuit pump stands (`circuit1_pump` / `circuit2_pump`, grey), an extra heater is on (`heater`, orange: a switch, a climate, or a power sensor above 5 W);
 - under each chart: min and max in the period, and how long the room was more than 0.5 °C below the planned setpoint.
 
-The schedule is what you typed, not what the thermostat really did: if you change it on the thermostat, change it in the YAML too. A room without its own thermostat can take another room's schedule with `schedule_from: <room name>`. A room without `comfort` / `eco` / `schedule` is drawn without a setpoint. `battery` (optional) shows a warning next to the room name below 20 %.
+The schedule is what you typed, not what the thermostat really did: if you change it on the thermostat, change it in the YAML too. A room without its own thermostat can take another room's schedule with `schedule_from: <room name>`. A room without `comfort` / `eco` / `schedule` is drawn without a setpoint. `battery` (optional: one entity, or a list in the order of the sensors, `temp` then `temp2`) shows a warning above the chart below 20 %.
 
 Schedule keys: `mon` … `sun`, or a range like `mon-fri` or `sat-sun`; each value is a list of `"HH:MM-HH:MM"` comfort periods (a period may cross midnight, like `"22:00-06:00"`). Time navigation, ranges and the cursor work as in the graph card; the cursor's time is shown on the time axis and stays when you switch rooms. Example: [examples/tech-eu-i-3-plus-rooms.yaml](examples/tech-eu-i-3-plus-rooms.yaml).
 

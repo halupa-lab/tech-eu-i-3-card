@@ -112,7 +112,7 @@
       { name: 'Спальня Л/І', temp: 'sensor.termometr_spalnia_l_i_temperatura',
         temp2: 'sensor.termometr_spalnia_l_i_antresol_temperatura', label2: 'антресоль', circuit: 1, comfort: 21, eco: 19,
         schedule: { 'mon-fri': ['06:00-09:00', '18:00-21:00'], 'sat-sun': ['06:00-21:00'] } },
-      { name: 'Мансарда', temp: 'sensor.termometr_mansarda_temperatura',
+      { name: 'Мансарда', temp: 'sensor.termometr_mansarda_temperatura', circuit: 2,
         also: [{ entity: 'sensor.termometr_vitalnia_temperatura', name: 'вітальня' }] },
     ],
   };
