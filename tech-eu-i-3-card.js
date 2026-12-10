@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.18';
+const CARD_VERSION = '0.5.19';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -412,7 +412,7 @@ class TechEuI3Card extends HTMLElement {
 // gap: minutes between two reports still joined by a straight line (the cloud polls every 60 s;
 // a value is stored only when it changes, so a long flat stretch is a step, not a slope).
 const G_SERIES = [
-  { key: 'supply_temp', label: 'Подача від котла', color: '#ff7043', axis: 't', unit: '°C', gap: 15, smooth: true },
+  { key: 'supply_temp', label: 'Подача', color: '#ff7043', axis: 't', unit: '°C', gap: 15, smooth: true },
   { key: 'boiler_flow', label: 'Вихід котла', color: '#e53935', axis: 't', unit: '°C', gap: 15, dash: true },
   { key: 'circuit1_temp', label: 'Контур 1', color: '#ffb300', axis: 't', unit: '°C', gap: 15, smooth: true },
   { key: 'circuit2_temp', label: 'Контур 2', color: '#ab47bc', axis: 't', unit: '°C', gap: 15, smooth: true },
