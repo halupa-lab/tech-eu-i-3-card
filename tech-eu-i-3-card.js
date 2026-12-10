@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.13';
+const CARD_VERSION = '0.5.14';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -494,13 +494,18 @@ function openBig(card) {
     const base = this._bigBase || 200;
     let h = avail - (hr.height - cr.height);
     if (h < base) h = Math.max(140, avail - (cr.top - hr.top) - 40);
+    // Not taller than 0.8 of its width: on a phone held upright a full-height chart is stretched and hard to read.
+    else h = Math.max(base, Math.min(h, cr.width * 0.8));
     h = Math.round(h);
     if (Math.abs(h - (this._bigH || 0)) > 3) {
       this._bigH = h;
       requestAnimationFrame(() => this._drawGraph());
     }
   };
+  // Redraw when the overlay changes size (window resize, phone rotation). A ResizeObserver fires after
+  // the layout has settled; on iOS the resize event can come before the new height is known.
   const onResize = () => big._drawGraph();
+  const ro = window.ResizeObserver ? new ResizeObserver(() => requestAnimationFrame(onResize)) : null;
   big._hours = card._hours;
   big._end = card._end;
   big._off = new Set(card._off);
@@ -516,6 +521,7 @@ function openBig(card) {
     ov.remove();
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
+    if (ro) ro.disconnect();
     card._bigCard = null;
     card._off = new Set(big._off);
     if (card._room != null && big._room != null) card._selRoom(big._room, false);
@@ -529,6 +535,7 @@ function openBig(card) {
   window.addEventListener('resize', onResize);
   ov.appendChild(big);
   document.body.appendChild(ov);
+  if (ro) ro.observe(ov);
   card._bigCard = big;
   if (card._hass) big.hass = card._hass;
 }
