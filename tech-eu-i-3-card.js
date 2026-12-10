@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.1';
+const CARD_VERSION = '0.5.2';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -412,10 +412,10 @@ class TechEuI3Card extends HTMLElement {
 // gap: minutes between two reports still joined by a straight line (the cloud polls every 60 s;
 // a value is stored only when it changes, so a long flat stretch is a step, not a slope).
 const G_SERIES = [
-  { key: 'supply_temp', label: 'Подача', color: '#ff7043', axis: 't', unit: '°C', gap: 15 },
+  { key: 'supply_temp', label: 'Подача', color: '#ff7043', axis: 't', unit: '°C', gap: 15, smooth: true },
   { key: 'boiler_flow', label: 'Вихід котла', color: '#e53935', axis: 't', unit: '°C', gap: 15, dash: true },
-  { key: 'circuit1_temp', label: 'Контур 1', color: '#ffb300', axis: 't', unit: '°C', gap: 15 },
-  { key: 'circuit2_temp', label: 'Контур 2', color: '#ab47bc', axis: 't', unit: '°C', gap: 15 },
+  { key: 'circuit1_temp', label: 'Контур 1', color: '#ffb300', axis: 't', unit: '°C', gap: 15, smooth: true },
+  { key: 'circuit2_temp', label: 'Контур 2', color: '#ab47bc', axis: 't', unit: '°C', gap: 15, smooth: true },
   { key: 'circuit1_valve', label: 'Клапан 1', color: '#26a69a', axis: 'p', unit: '%', gap: 15 },
   { key: 'circuit2_valve', label: 'Клапан 2', color: '#4aa8ff', axis: 'p', unit: '%', gap: 15 },
 ];
@@ -842,18 +842,16 @@ class TechEuI3GraphCard extends HTMLElement {
 
     let svg = '';
     // Fully open valves: amber background over the whole height (both valves add up darker).
-    const stats = [];
     for (const n of CIRCUITS) {
       const k = `circuit${n}_valve`;
       if (!this._config[k]) continue;
       const runs = this._fullRuns(hist[k] || [], t0, t1);
-      stats.push({ n, ms: runs.reduce((a, [x, y]) => a + (y - x), 0) });
       if (this._off.has(k)) continue;
       for (const [a, b] of runs) {
         svg += `<rect class="full" x="${X(a).toFixed(1)}" y="${GCH.t}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${ph}"/>`;
       }
     }
-    let statsHtml = stats.map((st) => `<div class="fs"><span class="muted">Клапан ${st.n} на 100 %</span><b>${fmtMin(st.ms)}</b></div>`).join('');
+    let statsHtml = '';
     if (this._config[G_DHW]) {
       // DHW: a strip along the top edge, so it does not hide the amber background.
       const runs = this._fullRuns(hist[G_DHW] || [], t0, t1, 1);
@@ -900,7 +898,12 @@ class TechEuI3GraphCard extends HTMLElement {
       const yf = s.axis === 't' ? YT : YP;
       const width = s.axis === 'p' ? 1.2 : 1.8;
       const dash = s.dash ? ' stroke-dasharray="5 3"' : '';
-      svg += `<path d="${linePath(data[s.key], X, yf, GCH.l, W - GCH.r, (s.gap || 0) * 60000)}" fill="none" stroke="${s.color}" stroke-width="${width}" stroke-linejoin="round"${dash}/>`;
+      // Supply and circuits are drawn lightly smoothed (~6–10 min, as on the rooms card); the values
+      // under the cursor, the scales and the totals use the raw data.
+      const stepMs = Math.max(60000, (t1 - t0) / 300);
+      const pts = s.smooth ? rSmooth(data[s.key], t0, Math.min(t1, Date.now()), stepMs, Math.max(6 * 60000, 2 * stepMs)) : data[s.key];
+      const gap = s.smooth ? stepMs * 1.5 : (s.gap || 0) * 60000;
+      svg += `<path d="${linePath(pts, X, yf, GCH.l, W - GCH.r, gap)}" fill="none" stroke="${s.color}" stroke-width="${width}" stroke-linejoin="round"${dash}/>`;
     }
     svg += `<line class="cursor" id="cursor" x1="0" x2="0" y1="${GCH.t}" y2="${GCH.t + ph}" visibility="hidden"/>`;
     const chart = this._el('chart');
@@ -1664,7 +1667,7 @@ window.customCards.push({
 window.customCards.push({
   type: GRAPH_TAG,
   name: 'TECH EU-i-3 Graph Card',
-  description: 'Read-only: graph of the last hours — supply, circuits, valves; how long each valve stood fully open.',
+  description: 'Read-only: graph of the last hours — supply, circuits, valves.',
 });
 
 window.customCards.push({
