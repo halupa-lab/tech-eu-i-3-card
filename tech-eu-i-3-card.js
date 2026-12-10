@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.9';
+const CARD_VERSION = '0.5.10';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -514,7 +514,8 @@ const G_STYLES = `
   /* Large view: only the chart takes the full width; values, hint and controls keep a card's width. */
   /* Large view: the title row sits over the values, the close button in the window's corner. */
   ha-card.big { position: relative; }
-  .big .top, .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { max-width: 600px; margin-left: auto; margin-right: auto; }
+  .big .top, .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { max-width: 600px; margin-left: auto; margin-right: auto; zoom: 1.2; }
+  .big svg.chart text { font-size: 13px; }
   .big .expand { position: absolute; top: 12px; right: 12px; margin: 0; }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
@@ -525,7 +526,12 @@ const G_STYLES = `
   .pinfo .off span { text-decoration: line-through; }
   .pinfo i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .pinfo b { color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
-  .phint { font-size: 0.75rem; margin-bottom: 4px; }
+  .phint { font-size: 0.85rem; color: var(--secondary-text-color); margin-bottom: 6px; }
+  .phint [data-line] { display: inline-flex; align-items: center; cursor: pointer; border-radius: 6px; padding: 1px 4px; margin: 0 -4px; }
+  .phint [data-line]:hover { background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
+  .phint .off { opacity: 0.35; }
+  .phint .off span { text-decoration: line-through; }
+  .phint i.strip { display: inline-block; width: 16px; height: ${G_DHW_H}px; border-radius: 1px; background: ${G_DHW_COLOR}; opacity: 0.8; margin-right: 6px; }
   .phint:empty { display: none; }
   svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   svg.chart text { fill: var(--secondary-text-color); font-size: 11px; font-family: inherit; }
@@ -583,6 +589,7 @@ class TechEuI3GraphCard extends HTMLElement {
     this._end = null;
     this._past = null;
     this._pinfoHtml = '';
+    this._keyHtml = '';
     this._statsHtml = ''; // the DOM is rebuilt, so cached HTML must be written again
     this._built = false;
     if (this._hass) this._render();
@@ -672,7 +679,7 @@ class TechEuI3GraphCard extends HTMLElement {
       this._selT = null;
       this._showPoint();
     });
-    this._el('pinfo').addEventListener('click', (e) => {
+    const toggle = (e) => {
       // A tap on a name hides that line, another tap shows it again.
       const item = e.target.closest('[data-line]');
       if (!item) return;
@@ -680,7 +687,9 @@ class TechEuI3GraphCard extends HTMLElement {
       if (this._off.has(k)) this._off.delete(k);
       else this._off.add(k);
       this._drawGraph();
-    });
+    };
+    this._el('pinfo').addEventListener('click', toggle);
+    this._el('phint').addEventListener('click', toggle);
     this._el('ranges').addEventListener('click', (e) => {
       const b = e.target.closest('[data-h]');
       if (!b) return;
@@ -918,7 +927,7 @@ class TechEuI3GraphCard extends HTMLElement {
     if (this._config[G_DHW]) {
       // DHW: a strip along the top edge, so it does not hide the amber background.
       const runs = this._fullRuns(hist[G_DHW] || [], t0, t1, 1);
-      for (const [a, b] of runs) {
+      if (!this._off.has('dhw')) for (const [a, b] of runs) {
         svg += `<rect class="dhw" x="${X(a).toFixed(1)}" y="${GCH.t}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${G_DHW_H}"/>`;
       }
       const ms = runs.reduce((a, [x, y]) => a + (y - x), 0);
@@ -970,7 +979,7 @@ class TechEuI3GraphCard extends HTMLElement {
     }
     svg += `<line class="cursor" id="cursor" x1="0" x2="0" y1="${GCH.t}" y2="${GCH.t + ph}" visibility="hidden"/>`;
     // The cursor's time on the time axis, over the tick labels (as on the rooms card).
-    svg += `<g class="curtime" id="curtime" visibility="hidden"><rect y="${GH - 18}" width="38" height="16" rx="4"/><text y="${GH - 6}" text-anchor="middle"></text></g>`;
+    svg += `<g class="curtime" id="curtime" visibility="hidden"><rect y="${GH - 18}" width="${this._big ? 44 : 38}" height="16" rx="4"/><text y="${GH - 6}" text-anchor="middle"></text></g>`;
     const chart = this._el('chart');
     chart.setAttribute('viewBox', `0 0 ${W} ${GH}`);
     chart.innerHTML = svg;
@@ -1004,8 +1013,9 @@ class TechEuI3GraphCard extends HTMLElement {
         cursor.setAttribute('x1', x);
         cursor.setAttribute('x2', x);
         cursor.setAttribute('visibility', 'visible');
-        const cx = Math.min(Math.max(+x, GCH.l + 19), this._geo.w - GCH.r - 19);
-        ct.querySelector('rect').setAttribute('x', (cx - 19).toFixed(1));
+        const hw = this._big ? 22 : 19;
+        const cx = Math.min(Math.max(+x, GCH.l + hw), this._geo.w - GCH.r - hw);
+        ct.querySelector('rect').setAttribute('x', (cx - hw).toFixed(1));
         const txt = ct.querySelector('text');
         txt.setAttribute('x', cx.toFixed(1));
         txt.textContent = hhmm(new Date(sel));
@@ -1025,7 +1035,12 @@ class TechEuI3GraphCard extends HTMLElement {
       this._pinfoHtml = html;
       this._el('pinfo').innerHTML = html;
     }
-    this._setText('phint', this._config[G_DHW] ? 'Синя смужка — котел гріє бак ГВП.' : '');
+    // The DHW strip has its own key: a piece of the strip and a name; a tap hides or shows the strip.
+    const key = this._config[G_DHW] ? `<span data-line="dhw" class="${off('dhw')}"><i class="strip"></i><span>Котел гріє бак ГВП</span></span>` : '';
+    if (key !== this._keyHtml) {
+      this._keyHtml = key;
+      this._el('phint').innerHTML = key;
+    }
   }
 }
 
@@ -1119,7 +1134,9 @@ const R_STYLES = `
   /* Large view: only the chart takes the full width; rooms, values, legend and controls keep a card's width. */
   /* --bw: all room tiles in one row, each as wide as the longest name (set after the build). */
   ha-card.big { position: relative; }
-  .big .top, .big .tabs, .big .rhead, .big .rsub, .big .rstats, .big .legend, .big .graph-bottom { max-width: var(--bw, 760px); margin-left: auto; margin-right: auto; }
+  .big .top, .big .tabs, .big .rhead, .big .rsub, .big .rstats, .big .legend, .big .graph-bottom { max-width: var(--bw, 760px); margin-left: auto; margin-right: auto; zoom: 1.2; }
+  .big svg.chart text { font-size: 13px; }
+  .big svg.chart .mk text { font-size: 15px; }
   .big .expand { position: absolute; top: 12px; right: 12px; margin: 0; }
   .big .tabs { grid-template-columns: repeat(var(--rn, 6), minmax(0, 1fr)); }
   svg.chart .mk text { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--card-background-color, #1c1c1c); stroke-width: 3px; stroke-linejoin: round; }
@@ -1660,7 +1677,7 @@ class TechEuI3RoomsCard extends HTMLElement {
       if (!off('temp')) svg += `<path d="${path(smRoom, YT, smGap)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
       svg += `<line class="cursor" id="cur${r.i}" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
       // The cursor's time on the time axis, over the tick labels.
-      svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RH - 16}" width="38" height="15" rx="4"/><text y="${RH - 5}" text-anchor="middle"></text></g>`;
+      svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RH - 16}" width="${this._big ? 44 : 38}" height="15" rx="4"/><text y="${RH - 5}" text-anchor="middle"></text></g>`;
       svg += `<g class="mk" id="mk${r.i}"></g>`;
       const chart = this._el(`ch${r.i}`);
       chart.setAttribute('viewBox', `0 0 ${W} ${RH}`);
@@ -1760,8 +1777,9 @@ class TechEuI3RoomsCard extends HTMLElement {
           cur.setAttribute('x1', x);
           cur.setAttribute('x2', x);
           cur.setAttribute('visibility', 'visible');
-          const cx = Math.min(Math.max(+x, RCH.l + 19), this._geo.w - RCH.r - 19);
-          ct.querySelector('rect').setAttribute('x', (cx - 19).toFixed(1));
+          const hw = this._big ? 22 : 19;
+          const cx = Math.min(Math.max(+x, RCH.l + hw), this._geo.w - RCH.r - hw);
+          ct.querySelector('rect').setAttribute('x', (cx - hw).toFixed(1));
           const txt = ct.querySelector('text');
           txt.setAttribute('x', cx.toFixed(1));
           txt.textContent = hhmm(new Date(sel));
