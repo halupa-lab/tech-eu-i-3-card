@@ -1069,6 +1069,9 @@ const R_STYLES = `
      wider cell would move its neighbours): values have a minimum width, the setpoint label reserves
      room for «комфорт». */
   .cell b { font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 4.4em; }
+  .cell { cursor: pointer; }
+  .cell.off { opacity: 0.35; }
+  .cell.off .cl { text-decoration: line-through; }
   .cl.swap { display: grid; }
   .cl.swap > span { grid-area: 1 / 1; }
   .cl.swap > .ghost { visibility: hidden; }
@@ -1139,6 +1142,7 @@ class TechEuI3RoomsCard extends HTMLElement {
     this._end = null;
     this._past = null;
     this._built = false;
+    this._off = this._off || new Set(); // hidden lines (temp, set, circ, second), the same for every room
     if (this._hass) this._render();
   }
 
@@ -1284,9 +1288,12 @@ class TechEuI3RoomsCard extends HTMLElement {
       this._showPoint();
     });
     box.addEventListener('click', (e) => {
-      const n = e.target.closest('[data-entity]');
+      const n = e.target.closest('[data-line]');
       if (!n) return;
-      this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: n.dataset.entity }, bubbles: true, composed: true }));
+      const k = n.dataset.line;
+      if (this._off.has(k)) this._off.delete(k);
+      else this._off.add(k);
+      this._drawGraph();
     });
     this._el('ranges').addEventListener('click', (e) => {
       const b = e.target.closest('[data-h]');
@@ -1535,13 +1542,15 @@ class TechEuI3RoomsCard extends HTMLElement {
       const end = Math.min(t1, Date.now());
       const sm = (pts, win) => rSmooth(pts, t0, end, stepMs, Math.max(win, 2 * stepMs));
       const smGap = stepMs * 1.5;
-      if (circ.length) svg += `<path d="${path(sm(circ, 6 * 60000), YC, smGap)}" fill="none" stroke="${R_COLORS[`c${r.circuit}`]}" stroke-width="1" opacity="0.7"/>`;
-      if (setPts.length) svg += `<path class="set" d="${path(setPts, YT, 0)}"/>`;
+      const off = (line) => this._off.has(line);
+      if (circ.length && !off('circ')) svg += `<path d="${path(sm(circ, 6 * 60000), YC, smGap)}" fill="none" stroke="${R_COLORS[`c${r.circuit}`]}" stroke-width="1" opacity="0.7"/>`;
+      if (setPts.length && !off('set')) svg += `<path class="set" d="${path(setPts, YT, 0)}"/>`;
       also.forEach((pts, k) => {
+        if (k === 0 && !r.temp2 && off('second')) return;
         svg += `<path d="${path(sm(pts, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_ALSO[k % R_ALSO.length]}" stroke-width="1.1" opacity="0.8"/>`;
       });
-      if (room2.length) svg += `<path d="${path(sm(room2, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
-      svg += `<path d="${path(sm(room, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (room2.length && !off('second')) svg += `<path d="${path(sm(room2, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
+      if (!off('temp')) svg += `<path d="${path(sm(room, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
       svg += `<line class="cursor" id="cur${r.i}" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
       // The cursor's time on the time axis, over the tick labels.
       svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RCH.h - 16}" width="38" height="15" rx="4"/><text y="${RCH.h - 5}" text-anchor="middle"></text></g>`;
@@ -1621,19 +1630,21 @@ class TechEuI3RoomsCard extends HTMLElement {
       this._setText(`tt${r.i}`, fmtNum(valueAt(hist[r.temp], t)) + '°');
       const v = this._view.rooms[r.i] || { comfortRuns: [], setPts: [] };
       const cap = (x) => String(x).charAt(0).toUpperCase() + String(x).slice(1);
-      const cell = (col, label, val, entity) =>
-        `<div class="cell"${entity ? ` data-entity="${esc(entity)}"` : ''}><span class="cl">${col ? `<i style="background:${col}"></i>` : ''}${esc(cap(label))}</span><b>${esc(val)}</b></div>`;
+      // A tap on a cell hides or shows its line (as on the graph card).
+      const offc = (line) => (this._off.has(line) ? ' off' : '');
+      const cell = (col, label, val, line) =>
+        `<div class="cell${offc(line)}" data-line="${line}"><span class="cl">${col ? `<i style="background:${col}"></i>` : ''}${esc(cap(label))}</span><b>${esc(val)}</b></div>`;
       // Cells left to right: room, setpoint, circuit, second sensor (or another room); missing ones are skipped.
-      const cells = [cell(R_COLORS.temp, r.label || 'у кімнаті', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp)];
+      const cells = [cell(R_COLORS.temp, r.label || 'у кімнаті', fmtUnit(valueAt(hist[r.temp], t), '°C'), 'temp')];
       if (r.comfort != null) {
         const comfort = this._inRuns(v.comfortRuns, t);
         // Both labels sit in the same grid spot and the longer one is invisible, so the cell keeps one width.
-        cells.push(`<div class="cell"><span class="cl swap"><span${comfort ? ' class="ghost"' : ''}>Задано: еко</span><span${comfort ? '' : ' class="ghost"'}>Задано: комф.</span></span><b>${fmtNum(comfort ? r.comfort : r.eco)} °C</b></div>`);
+        cells.push(`<div class="cell${offc('set')}" data-line="set"><span class="cl swap"><span${comfort ? ' class="ghost"' : ''}>Задано: еко</span><span${comfort ? '' : ' class="ghost"'}>Задано: комф.</span></span><b>${fmtNum(comfort ? r.comfort : r.eco)} °C</b></div>`);
       }
       const cKey = r.circuit ? c[`circuit${r.circuit}_temp`] : null;
-      if (cKey) cells.push(cell(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey));
-      if (r.temp2) cells.push(cell(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2));
-      else if (r.also.length) cells.push(cell(R_ALSO[0], r.also[0].name || r.also[0].entity, fmtUnit(valueAt(hist[r.also[0].entity], t), '°C'), r.also[0].entity));
+      if (cKey) cells.push(cell(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), 'circ'));
+      if (r.temp2) cells.push(cell(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), 'second'));
+      else if (r.also.length) cells.push(cell(R_ALSO[0], r.also[0].name || r.also[0].entity, fmtUnit(valueAt(hist[r.also[0].entity], t), '°C'), 'second'));
       const html = cells.join('');
       this._setHtml(this._el(`rh${r.i}`), html);
       // Second line: what else is going on. Fixed height, never wraps.
