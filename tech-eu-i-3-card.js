@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.16';
+const CARD_VERSION = '0.5.17';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -412,13 +412,15 @@ class TechEuI3Card extends HTMLElement {
 // gap: minutes between two reports still joined by a straight line (the cloud polls every 60 s;
 // a value is stored only when it changes, so a long flat stretch is a step, not a slope).
 const G_SERIES = [
-  { key: 'supply_temp', label: 'Подача', color: '#ff7043', axis: 't', unit: '°C', gap: 15, smooth: true },
+  { key: 'supply_temp', label: 'Подача від котла', color: '#ff7043', axis: 't', unit: '°C', gap: 15, smooth: true },
   { key: 'boiler_flow', label: 'Вихід котла', color: '#e53935', axis: 't', unit: '°C', gap: 15, dash: true },
   { key: 'circuit1_temp', label: 'Контур 1', color: '#ffb300', axis: 't', unit: '°C', gap: 15, smooth: true },
   { key: 'circuit2_temp', label: 'Контур 2', color: '#ab47bc', axis: 't', unit: '°C', gap: 15, smooth: true },
   { key: 'circuit1_valve', label: 'Клапан 1', color: '#26a69a', axis: 'p', unit: '%', gap: 15 },
   { key: 'circuit2_valve', label: 'Клапан 2', color: '#4aa8ff', axis: 'p', unit: '%', gap: 15 },
 ];
+// Order of the values above the chart (two columns): circuit 1 | circuit 2, valve 1 | valve 2, then the supply.
+const G_INFO_ORDER = ['circuit1_temp', 'circuit2_temp', 'circuit1_valve', 'circuit2_valve', 'supply_temp', 'boiler_flow'];
 const G_RANGES = [1, 3, 6, 12, 24];
 const G_HISTORY_HOURS = 24;
 const G_REFETCH_MS = 30 * 60 * 1000; // full reload: trims the window and fixes missed updates
@@ -1133,7 +1135,7 @@ class TechEuI3GraphCard extends HTMLElement {
     const fmt = (s, v) => (v == null ? NA : s.unit === '%' ? `${Math.round(v)}%` : `${fmtNum(v)} ${s.unit}`);
     const off = (k) => (this._off.has(k) ? ' off' : '');
     const html =
-      this._series().map((s) => {
+      this._series().sort((a, b) => G_INFO_ORDER.indexOf(a.key) - G_INFO_ORDER.indexOf(b.key)).map((s) => {
         const dhw = s.key === 'boiler_flow' && valueAt(hist[G_DHW], t) === 1;
         const v = dhw ? 'гріє бак' : fmt(s, valueAt(hist[s.key], t));
         return `<div data-line="${s.key}" class="${off(s.key)}"><span><i style="background:${s.color}"></i>${s.label}</span><b>${esc(v)}</b></div>`;
