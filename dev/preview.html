@@ -200,7 +200,8 @@
     card.setConfig(s.minimal ? { type: CONFIG.type, supply_temp: CONFIG.supply_temp } : CONFIG);
     card.hass = hassFor(s);
     historyMode = s.all ? 'fail' : 'ok';
-    graph.setConfig({ ...CONFIG, type: 'custom:tech-eu-i-3-graph-card', boiler_flow: 'sensor.boiler_flow', boiler_dhw: 'binary_sensor.boiler_dhw' });
+    graph.setConfig({ ...CONFIG, type: 'custom:tech-eu-i-3-graph-card', boiler_flow: 'sensor.boiler_flow', boiler_dhw: 'binary_sensor.boiler_dhw',
+      circuit1_pump: 'binary_sensor.tech_kontur_1_nasos', circuit2_pump: 'binary_sensor.tech_kontur_2_nasos' });
     graph.hass = hassFor(s);
     rooms.setConfig(ROOMS);
     rooms.hass = hassFor(s);

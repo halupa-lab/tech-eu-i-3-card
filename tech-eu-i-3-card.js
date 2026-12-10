@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.15';
+const CARD_VERSION = '0.5.16';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -429,7 +429,11 @@ const G_FULL = 99.5; // a valve at or above this is "fully open"
 const G_DHW = 'boiler_dhw';
 const G_DHW_COLOR = '#29b6f6';
 const G_DHW_H = 6;
-const gConv = (k, s) => (k === G_DHW ? (s === 'on' ? 1 : s === 'off' ? 0 : null) : parseNum(s));
+// Optional circuit pump sensors (`circuitN_pump`, on = running): a grey strip where the pump stands.
+const G_PUMPS = ['circuit1_pump', 'circuit2_pump'];
+const G_PUMP_COLOR = '#9e9e9e';
+const gBinary = (k) => k === G_DHW || G_PUMPS.includes(k);
+const gConv = (k, s) => (gBinary(k) ? (s === 'on' ? 1 : s === 'off' ? 0 : null) : parseNum(s));
 const GCH = { h: 220, l: 30, r: 34, t: 8, b: 22 };
 
 // Under the cursor: a dot on each visible line where it is drawn (smoothed), and the raw value beside it.
@@ -584,12 +588,15 @@ const G_STYLES = `
   .phint .off { opacity: 0.35; }
   .phint .off span { text-decoration: line-through; }
   .phint i.strip { display: inline-block; width: 16px; height: ${G_DHW_H}px; border-radius: 1px; background: ${G_DHW_COLOR}; opacity: 0.8; margin-right: 6px; }
+  .phint i.strip.pump { background: ${G_PUMP_COLOR}; }
+  .phint { display: flex; flex-wrap: wrap; gap: 2px 16px; }
   .phint:empty { display: none; }
   svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   svg.chart text { fill: var(--secondary-text-color); font-size: 11px; font-family: inherit; }
   svg.chart .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
   svg.chart .tick { stroke-dasharray: 2 4; }
   svg.chart .dhw { fill: ${G_DHW_COLOR}; opacity: 0.8; }
+  svg.chart .pumpoff { fill: ${G_PUMP_COLOR}; opacity: 0.85; }
   svg.chart .cursor { stroke: var(--primary-color); stroke-width: 1.5; stroke-dasharray: 5 4; }
   #chartbox { position: relative; min-height: ${GCH.h}px; }
   .graph-msg { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); white-space: nowrap;
@@ -766,6 +773,7 @@ class TechEuI3GraphCard extends HTMLElement {
   _keys() {
     const keys = this._series().map((s) => s.key);
     if (this._config[G_DHW]) keys.push(G_DHW);
+    for (const k of G_PUMPS) if (this._config[k]) keys.push(k);
     return keys;
   }
 
@@ -964,7 +972,12 @@ class TechEuI3GraphCard extends HTMLElement {
     const t0 = t1 - this._hours * 3600 * 1000;
     const pw = W - GCH.l - GCH.r;
     const GH = chartH(this, GCH.h);
-    const ph = GH - GCH.t - GCH.b;
+    // Status strips (DHW, then the pumps) get a band of their own above the plot.
+    const strips = [];
+    if (this._config[G_DHW]) strips.push('dhw');
+    for (const k of G_PUMPS) if (this._config[k]) strips.push(k);
+    const top = GCH.t + strips.length * (G_DHW_H + 1) + (strips.length ? 2 : 0);
+    const ph = GH - top - GCH.b;
     const X = (t) => GCH.l + ((t - t0) / (t1 - t0)) * pw;
     this._geo = { t0, t1, pw, w: W };
     if (this._selT != null && this._selT < t0) this._selT = null;
@@ -992,19 +1005,29 @@ class TechEuI3GraphCard extends HTMLElement {
     lo = Math.floor(lo / 10) * 10;
     hi = Math.ceil(hi / 10) * 10;
     if (hi - lo < 20) hi = lo + 20;
-    const YT = (v) => GCH.t + ((hi - Math.min(Math.max(v, lo), hi)) / (hi - lo)) * ph;
-    const YP = (v) => GCH.t + ((100 - Math.min(Math.max(v, 0), 100)) / 100) * ph;
+    const YT = (v) => top + ((hi - Math.min(Math.max(v, lo), hi)) / (hi - lo)) * ph;
+    const YP = (v) => top + ((100 - Math.min(Math.max(v, 0), 100)) / 100) * ph;
 
     let svg = '';
     let statsHtml = '';
+    const stripY = (k) => GCH.t + strips.indexOf(k) * (G_DHW_H + 1);
     if (this._config[G_DHW]) {
-      // DHW: a strip along the top edge, so it does not hide the amber background.
+      // DHW: a strip in the band above the plot.
       const runs = this._fullRuns(hist[G_DHW] || [], t0, t1, 1);
       if (!this._off.has('dhw')) for (const [a, b] of runs) {
-        svg += `<rect class="dhw" x="${X(a).toFixed(1)}" y="${GCH.t}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${G_DHW_H}"/>`;
+        svg += `<rect class="dhw" x="${X(a).toFixed(1)}" y="${stripY('dhw')}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${G_DHW_H}"/>`;
       }
       const ms = runs.reduce((a, [x, y]) => a + (y - x), 0);
       statsHtml += `<div class="fs dhw"><span class="muted">Котел гріє бак ГВП</span><b>${fmtMin(ms)}</b></div>`;
+    }
+    // Pumps: grey where the pump reports «off»; unknown periods are not drawn. Rows in the key's order.
+    for (const k of G_PUMPS) {
+      if (!this._config[k] || this._off.has(k)) continue;
+      const inv = (hist[k] || []).map(([t, v]) => [t, v == null ? null : 1 - v]);
+      const y = stripY(k);
+      for (const [a, b] of this._fullRuns(inv, t0, t1, 1)) {
+        svg += `<rect class="pumpoff" x="${X(a).toFixed(1)}" y="${y}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${G_DHW_H}"/>`;
+      }
     }
     if (statsHtml !== this._statsHtml) {
       this._statsHtml = statsHtml;
@@ -1035,7 +1058,7 @@ class TechEuI3GraphCard extends HTMLElement {
     for (; d.getTime() <= t1; d.setMinutes(d.getMinutes() + stepMin)) {
       const x = X(d.getTime());
       if (x < GCH.l + 15 || x > W - GCH.r - 15) continue;
-      svg += `<line class="grid tick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${GCH.t}" y2="${GCH.t + ph}"/>`;
+      svg += `<line class="grid tick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top}" y2="${top + ph}"/>`;
       svg += `<text x="${x.toFixed(1)}" y="${GH - 6}" text-anchor="middle">${hhmm(d)}</text>`;
     }
 
@@ -1053,8 +1076,8 @@ class TechEuI3GraphCard extends HTMLElement {
       marks.push({ sm: pts, raw: data[s.key], y: yf, col: s.color, fmt: s.unit === '%' ? (v) => `${Math.round(v)}%` : (v) => `${fmtNum(v)}°` });
     }
     // Values at the cursor only in the large view: on the small card six labels would not be readable.
-    this._marksData = this._big ? { marks, bottom: GCH.t + ph + 4 } : null;
-    svg += `<line class="cursor" id="cursor" x1="0" x2="0" y1="${GCH.t}" y2="${GCH.t + ph}" visibility="hidden"/>`;
+    this._marksData = this._big ? { marks, bottom: top + ph + 4 } : null;
+    svg += `<line class="cursor" id="cursor" x1="0" x2="0" y1="${GCH.t}" y2="${top + ph}" visibility="hidden"/>`;
     // The cursor's time on the time axis, over the tick labels (as on the rooms card).
     svg += `<g class="curtime" id="curtime" visibility="hidden"><rect y="${GH - 18}" width="${this._big ? 44 : 38}" height="16" rx="4"/><text y="${GH - 6}" text-anchor="middle"></text></g>`;
     svg += `<g class="mk" id="mk"></g>`;
@@ -1120,7 +1143,10 @@ class TechEuI3GraphCard extends HTMLElement {
       this._el('pinfo').innerHTML = html;
     }
     // The DHW strip has its own key: a piece of the strip and a name; a tap hides or shows the strip.
-    const key = this._config[G_DHW] ? `<span data-line="dhw" class="${off('dhw')}"><i class="strip"></i><span>Котел гріє бак ГВП</span></span>` : '';
+    let key = this._config[G_DHW] ? `<span data-line="dhw" class="${off('dhw')}"><i class="strip"></i><span>Котел гріє бак ГВП</span></span>` : '';
+    for (const k of G_PUMPS) {
+      if (this._config[k]) key += `<span data-line="${k}" class="${off(k)}"><i class="strip pump"></i><span>Насос ${k.charAt(7)} стоїть</span></span>`;
+    }
     if (key !== this._keyHtml) {
       this._keyHtml = key;
       this._el('phint').innerHTML = key;

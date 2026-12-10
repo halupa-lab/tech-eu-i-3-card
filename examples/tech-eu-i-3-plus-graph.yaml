@@ -11,3 +11,6 @@ circuit2_valve: sensor.tech_rs_built_in_valve_2
 boiler_flow: sensor.boiler_curflowtemp
 # On while the boiler heats the DHW tank: the boiler line breaks there and a blue strip marks it.
 boiler_dhw: binary_sensor.boiler_dhw_charging
+# Grey strip where a circuit pump stands (pump helpers from tech-eu-i-3-packages).
+circuit1_pump: binary_sensor.tech_kontur_1_nasos
+circuit2_pump: binary_sensor.tech_kontur_2_nasos
