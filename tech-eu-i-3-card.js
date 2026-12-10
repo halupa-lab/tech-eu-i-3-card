@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.4';
+const CARD_VERSION = '0.5.5';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -447,7 +447,11 @@ const G_STYLES = `
   .muted { color: var(--secondary-text-color); }
   .pinfo { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 16px; font-size: 0.85rem; color: var(--secondary-text-color); margin-bottom: 6px; }
   @container (max-width: 300px) { .pinfo { grid-template-columns: 1fr; } }
-  .pinfo .ptime { grid-column: 1 / -1; color: var(--primary-color); font-weight: 600; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+  .top .title { margin-bottom: 0; }
+  .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
+  svg.chart .curtime rect { fill: var(--primary-color); }
+  svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
   .pinfo div { display: flex; justify-content: space-between; gap: 8px; }
   .pinfo [data-line] { cursor: pointer; border-radius: 6px; padding: 1px 4px; margin: 0 -4px; }
   .pinfo [data-line]:hover { background: var(--secondary-background-color, rgba(127, 127, 127, 0.15)); }
@@ -456,11 +460,11 @@ const G_STYLES = `
   .pinfo i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .pinfo b { color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
   .phint { font-size: 0.75rem; margin-bottom: 4px; }
+  .phint:empty { display: none; }
   svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   svg.chart text { fill: var(--secondary-text-color); font-size: 11px; font-family: inherit; }
   svg.chart .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
   svg.chart .tick { stroke-dasharray: 2 4; }
-  svg.chart .full { fill: #f5a400; opacity: 0.12; }
   svg.chart .dhw { fill: ${G_DHW_COLOR}; opacity: 0.8; }
   svg.chart .cursor { stroke: var(--primary-color); stroke-width: 1.5; stroke-dasharray: 5 4; }
   #chartbox { position: relative; min-height: ${GCH.h}px; }
@@ -563,7 +567,7 @@ class TechEuI3GraphCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>${G_STYLES}</style>
       <ha-card>
-        <div class="title" id="title"></div>
+        <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span></div>
         <div class="graph nodata" id="graph">
           <div class="pinfo" id="pinfo"></div>
           <div class="phint muted" id="phint"></div>
@@ -841,16 +845,6 @@ class TechEuI3GraphCard extends HTMLElement {
     const YP = (v) => GCH.t + ((100 - Math.min(Math.max(v, 0), 100)) / 100) * ph;
 
     let svg = '';
-    // Fully open valves: amber background over the whole height (both valves add up darker).
-    for (const n of CIRCUITS) {
-      const k = `circuit${n}_valve`;
-      if (!this._config[k]) continue;
-      const runs = this._fullRuns(hist[k] || [], t0, t1);
-      if (this._off.has(k)) continue;
-      for (const [a, b] of runs) {
-        svg += `<rect class="full" x="${X(a).toFixed(1)}" y="${GCH.t}" width="${Math.max(X(b) - X(a), 0.6).toFixed(1)}" height="${ph}"/>`;
-      }
-    }
     let statsHtml = '';
     if (this._config[G_DHW]) {
       // DHW: a strip along the top edge, so it does not hide the amber background.
@@ -906,6 +900,8 @@ class TechEuI3GraphCard extends HTMLElement {
       svg += `<path d="${linePath(pts, X, yf, GCH.l, W - GCH.r, gap)}" fill="none" stroke="${s.color}" stroke-width="${width}" stroke-linejoin="round"${dash}/>`;
     }
     svg += `<line class="cursor" id="cursor" x1="0" x2="0" y1="${GCH.t}" y2="${GCH.t + ph}" visibility="hidden"/>`;
+    // The cursor's time on the time axis, over the tick labels (as on the rooms card).
+    svg += `<g class="curtime" id="curtime" visibility="hidden"><rect y="${GCH.h - 18}" width="38" height="16" rx="4"/><text y="${GCH.h - 6}" text-anchor="middle"></text></g>`;
     const chart = this._el('chart');
     chart.setAttribute('viewBox', `0 0 ${W} ${GCH.h}`);
     chart.innerHTML = svg;
@@ -929,19 +925,28 @@ class TechEuI3GraphCard extends HTMLElement {
     const sel = this._selT;
     const t = sel != null ? sel : src.live ? Date.now() : src.t1 - 1;
     const cursor = this._el('cursor');
-    if (cursor) {
-      if (sel == null) cursor.setAttribute('visibility', 'hidden');
-      else {
+    const ct = this._el('curtime');
+    if (cursor && ct) {
+      if (sel == null) {
+        cursor.setAttribute('visibility', 'hidden');
+        ct.setAttribute('visibility', 'hidden');
+      } else {
         const x = (GCH.l + ((sel - this._geo.t0) / (this._geo.t1 - this._geo.t0)) * this._geo.pw).toFixed(1);
         cursor.setAttribute('x1', x);
         cursor.setAttribute('x2', x);
         cursor.setAttribute('visibility', 'visible');
+        const cx = Math.min(Math.max(+x, GCH.l + 19), this._geo.w - GCH.r - 19);
+        ct.querySelector('rect').setAttribute('x', (cx - 19).toFixed(1));
+        const txt = ct.querySelector('text');
+        txt.setAttribute('x', cx.toFixed(1));
+        txt.textContent = hhmm(new Date(sel));
+        ct.setAttribute('visibility', 'visible');
       }
     }
+    this._setText('ptime', sel != null ? hhmm(new Date(sel)) : src.live ? 'Зараз' : this._endTxt());
     const fmt = (s, v) => (v == null ? NA : s.unit === '%' ? `${Math.round(v)}%` : `${fmtNum(v)} ${s.unit}`);
     const off = (k) => (this._off.has(k) ? ' off' : '');
     const html =
-      `<span class="ptime">${sel != null ? hhmm(new Date(sel)) : src.live ? 'Зараз' : this._endTxt()}</span>` +
       this._series().map((s) => {
         const dhw = s.key === 'boiler_flow' && valueAt(hist[G_DHW], t) === 1;
         const v = dhw ? 'гріє бак' : fmt(s, valueAt(hist[s.key], t));
@@ -951,8 +956,7 @@ class TechEuI3GraphCard extends HTMLElement {
       this._pinfoHtml = html;
       this._el('pinfo').innerHTML = html;
     }
-    this._setText('phint', 'Натисни на назву, щоб сховати або показати лінію. Жовтий фон — клапан відкритий на 100 %.' +
-      (this._config[G_DHW] ? ' Синя смужка — котел гріє бак ГВП: опалення тоді тепла не отримує.' : ''));
+    this._setText('phint', this._config[G_DHW] ? 'Синя смужка — котел гріє бак ГВП.' : '');
   }
 }
 
