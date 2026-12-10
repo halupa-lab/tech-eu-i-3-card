@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.2';
+const CARD_VERSION = '0.5.3';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -1041,7 +1041,7 @@ const R_STYLES = `
   .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
   .top .title { margin-bottom: 0; }
   .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
-  .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; font-size: 0.75rem;
+  .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; font-size: 0.75rem;
     color: var(--secondary-text-color); margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider-color, #ddd); }
   .legend span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .legend svg { width: 22px; height: 10px; flex: none; }
@@ -1055,22 +1055,32 @@ const R_STYLES = `
   .tabs button.on .tn { color: inherit; opacity: 0.85; }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
-  /* The values above the chart: up to four cells (room, setpoint, second sensor or other room,
-     circuit water), one row on a wide card; neither the cursor nor a room switch changes the height.
+  /* The values above the chart: up to four cells (room, setpoint, circuit water, second sensor or
+     other room), one row on a wide card; neither the cursor nor a room switch changes the height.
      The notes line has a fixed height. */
-  .rhead { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 10px; }
-  /* Narrow: 2 × 2, and always room for two rows, so a room with fewer values keeps the height. */
-  @container (max-width: 380px) { .rhead { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: calc(5rem + 4px); } }
-  .cell { display: flex; flex-direction: column; min-width: 0; min-height: 2.5rem; }
+  /* Four equal slots across the width, filled from the left: a value never moves, whatever the room. */
+  .rhead { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 12px; }
+  /* Very narrow: 2 × 2, and always room for two rows, so a room with fewer values keeps the height. */
+  @container (max-width: 330px) { .rhead { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: calc(5rem + 4px); } }
+  .cell { display: flex; flex-direction: column; flex: 0 1 auto; min-width: 0; min-height: 2.5rem; }
   .cell .cl { font-size: 0.72rem; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cell .cl i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-  .cell b { font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* Every cell keeps one width wherever the cursor is (the values are spread across the row, so a
+     wider cell would move its neighbours): values have a minimum width, the setpoint label reserves
+     room for «комфорт». */
+  .cell b { font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 4.4em; }
+  .cl.swap { display: grid; }
+  .cl.swap > span { grid-area: 1 / 1; }
+  .cl.swap > .ghost { visibility: hidden; }
   .rsub { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.5em; line-height: 1.5em; margin-top: 2px; color: var(--secondary-text-color); }
   .warn { color: #f5a400; }
-  .rstats { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.75rem; line-height: 1.25; min-height: 1.25em; color: var(--secondary-text-color); }
+  /* Same columns as the legend below (and slots 1 and 3 above): min/max on the left, «colder» from the middle. */
+  .rstats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; font-size: 0.75rem; line-height: 1.25; min-height: 1.25em; color: var(--secondary-text-color); }
   /* Narrow: the stats take two lines in some rooms, so every room keeps room for two. */
   @container (max-width: 380px) { .rstats { min-height: calc(2.5em + 2px); } }
   .rstats b { color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+  .rstats > span { white-space: nowrap; }
+  @container (max-width: 330px) { .legend, .rstats { grid-template-columns: 1fr; } }
   svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   svg.chart text { fill: var(--secondary-text-color); font-size: 10px; font-family: inherit; }
   svg.chart .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
@@ -1206,13 +1216,13 @@ class TechEuI3RoomsCard extends HTMLElement {
     const line = (col, w, dash) => sw(`<line x1="1" y1="5" x2="21" y2="5" stroke="${col}" stroke-width="${w}"${dash ? ' stroke-dasharray="4 3"' : ''}/>`);
     const strip = (col) => sw(`<rect x="1" y="3" width="20" height="4" rx="1" fill="${col}"/>`);
     const legend = [
-      [line(R_COLORS.temp, 2.5), 'у кімнаті'],
-      [line('var(--secondary-text-color)', 1.5, true), 'задано за розкладом'],
-      [sw('<rect x="1" y="0" width="20" height="10" fill="#ff7043" opacity="0.25"/>'), 'період комфорту'],
-      [line(R_COLORS.c1, 1.5), 'вода контуру (права шкала)'],
-      ...(c.boiler_dhw ? [[strip(R_COLORS.dhw), 'котел гріє бак']] : []),
-      ...(c.circuit1_pump || c.circuit2_pump ? [[strip(R_COLORS.pump), 'насос контуру стоїть']] : []),
-      ...(this._rooms.some((r) => r.heater) ? [[strip(R_COLORS.heater), 'дод. обігрів']] : []),
+      [line(R_COLORS.temp, 2.5), 'У кімнаті'],
+      [line('var(--secondary-text-color)', 1.5, true), 'Задано за розкладом'],
+      [sw('<rect x="1" y="0" width="20" height="10" fill="#ff7043" opacity="0.25"/>'), 'Період комфорту'],
+      [line(R_COLORS.c1, 1.5), 'Вода контуру (права шкала)'],
+      ...(c.boiler_dhw ? [[strip(R_COLORS.dhw), 'Котел гріє бак']] : []),
+      ...(c.circuit1_pump || c.circuit2_pump ? [[strip(R_COLORS.pump), 'Насос контуру стоїть']] : []),
+      ...(this._rooms.some((r) => r.heater) ? [[strip(R_COLORS.heater), 'Дод. обігрів']] : []),
     ];
     this.shadowRoot.innerHTML = `
       <style>${R_STYLES}</style>
@@ -1552,8 +1562,8 @@ class TechEuI3RoomsCard extends HTMLElement {
     for (const [t, v] of room) if (v != null && t >= t0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     const first = valueAt(room, t0);
     if (first != null) { lo = Math.min(lo, first); hi = Math.max(hi, first); }
-    if (!Number.isFinite(lo)) return '<span>немає даних за цей період</span>';
-    let html = `<span>мін <b>${fmtNum(lo)}</b> · макс <b>${fmtNum(hi)}</b> °C</span>`;
+    if (!Number.isFinite(lo)) return '<span>Немає даних за цей період</span>';
+    let html = `<span>Мін <b>${fmtNum(lo)}</b> · Макс <b>${fmtNum(hi)}</b> °C</span>`;
     if (setPts.length) {
       let below = 0;
       const end = Math.min(t1, Date.now());
@@ -1562,7 +1572,7 @@ class TechEuI3RoomsCard extends HTMLElement {
         const s = valueAt(setPts, t);
         if (v != null && s != null && v < s - R_BELOW) below += 60000;
       }
-      html += `<span>холодніше за задану: <b>${below ? fmtMin(below) : 'ні'}</b></span>`;
+      html += `<span>Нижче заданої: <b>${below ? fmtMin(below) : 'ні'}</b></span>`;
     }
     return html;
   }
@@ -1610,34 +1620,36 @@ class TechEuI3RoomsCard extends HTMLElement {
       }
       this._setText(`tt${r.i}`, fmtNum(valueAt(hist[r.temp], t)) + '°');
       const v = this._view.rooms[r.i] || { comfortRuns: [], setPts: [] };
+      const cap = (x) => String(x).charAt(0).toUpperCase() + String(x).slice(1);
       const cell = (col, label, val, entity) =>
-        `<div class="cell"${entity ? ` data-entity="${esc(entity)}"` : ''}><span class="cl">${col ? `<i style="background:${col}"></i>` : ''}${esc(label)}</span><b>${esc(val)}</b></div>`;
-      // Cells left to right: room, setpoint, second sensor (or another room), circuit; missing ones are skipped.
+        `<div class="cell"${entity ? ` data-entity="${esc(entity)}"` : ''}><span class="cl">${col ? `<i style="background:${col}"></i>` : ''}${esc(cap(label))}</span><b>${esc(val)}</b></div>`;
+      // Cells left to right: room, setpoint, circuit, second sensor (or another room); missing ones are skipped.
       const cells = [cell(R_COLORS.temp, r.label || 'у кімнаті', fmtUnit(valueAt(hist[r.temp], t), '°C'), r.temp)];
       if (r.comfort != null) {
         const comfort = this._inRuns(v.comfortRuns, t);
-        cells.push(cell(null, `задано · ${comfort ? 'комфорт' : 'еко'}`, `${fmtNum(comfort ? r.comfort : r.eco)} °C`, null));
+        // Both labels sit in the same grid spot and the longer one is invisible, so the cell keeps one width.
+        cells.push(`<div class="cell"><span class="cl swap"><span${comfort ? ' class="ghost"' : ''}>Задано: еко</span><span${comfort ? '' : ' class="ghost"'}>Задано: комф.</span></span><b>${fmtNum(comfort ? r.comfort : r.eco)} °C</b></div>`);
       }
-      if (r.temp2) cells.push(cell(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2));
-      else if (r.also.length) cells.push(cell(R_ALSO[0], r.also[0].name || r.also[0].entity, fmtUnit(valueAt(hist[r.also[0].entity], t), '°C'), r.also[0].entity));
       const cKey = r.circuit ? c[`circuit${r.circuit}_temp`] : null;
       if (cKey) cells.push(cell(R_COLORS[`c${r.circuit}`], `контур ${r.circuit}`, fmtUnit(valueAt(hist[cKey], t), '°C'), cKey));
+      if (r.temp2) cells.push(cell(R_COLORS.temp2, r.label2 || 'датчик 2', fmtUnit(valueAt(hist[r.temp2], t), '°C'), r.temp2));
+      else if (r.also.length) cells.push(cell(R_ALSO[0], r.also[0].name || r.also[0].entity, fmtUnit(valueAt(hist[r.also[0].entity], t), '°C'), r.also[0].entity));
       const html = cells.join('');
       this._setHtml(this._el(`rh${r.i}`), html);
       // Second line: what else is going on. Fixed height, never wraps.
       let sub = '';
       const notes = [];
-      if (dhw) notes.push('котел гріє бак');
+      if (dhw) notes.push('Котел гріє бак');
       const pKey = r.circuit ? c[`circuit${r.circuit}_pump`] : null;
-      if (pKey && valueAt(hist[pKey], t) === 0) notes.push('насос стоїть');
-      if (r.heater && valueAt(hist[r.heater], t) === 1) notes.push(`${r.heater_name || 'дод. обігрів'} працює`);
+      if (pKey && valueAt(hist[pKey], t) === 0) notes.push('Насос стоїть');
+      if (r.heater && valueAt(hist[r.heater], t) === 1) notes.push(`${cap(r.heater_name || 'дод. обігрів')} працює`);
       // `battery`: one entity or a list in the order of the sensors (temp, then temp2).
       const bats = [].concat(r.battery || []);
       bats.forEach((id, k) => {
         const bat = typeof id === 'string' && this._hass.states[id] ? parseNum(this._hass.states[id].state) : null;
         if (bat == null || bat >= R_LOW_BATTERY) return;
         const who = bats.length > 1 ? ` (${esc(k === 0 ? r.label || 'у кімнаті' : r.label2 || 'датчик 2')})` : '';
-        notes.push(`<span class="warn">батарея ${Math.round(bat)} %${who}</span>`);
+        notes.push(`<span class="warn">Батарея ${Math.round(bat)} %${who}</span>`);
       });
       if (notes.length) sub += `<span>${notes.map((n) => (n.startsWith('<span') ? n : esc(n))).join(' · ')}</span>`;
       this._setHtml(this._el(`rsub${r.i}`), sub);
