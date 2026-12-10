@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.7';
+const CARD_VERSION = '0.5.8';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -462,6 +462,10 @@ function openBig(card) {
   big._hours = card._hours;
   big._end = card._end;
   big._off = new Set(card._off);
+  // Already loaded history, so the large view opens without loading it again.
+  big._hist = card._hist;
+  big._histAt = card._histAt;
+  big._past = card._past;
   if (card._room != null) big._bigRoom = card._room;
   const onKey = (e) => {
     if (e.key === 'Escape') close();
@@ -507,6 +511,8 @@ const G_STYLES = `
   .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
   .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
   .expand:hover { color: var(--primary-text-color); background: var(--secondary-background-color, rgba(127,127,127,0.15)); }
+  /* Large view: only the chart takes the full width; values, hint and controls keep a card's width. */
+  .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { max-width: 600px; margin-left: auto; margin-right: auto; }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
   .pinfo div { display: flex; justify-content: space-between; gap: 8px; }
@@ -624,7 +630,7 @@ class TechEuI3GraphCard extends HTMLElement {
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = `
       <style>${G_STYLES}</style>
-      <ha-card>
+      <ha-card class="${this._big ? 'big' : ''}">
         <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span><button class="expand" id="expand" aria-label="${this._big ? 'Закрити' : 'Розгорнути'}"><ha-icon icon="${this._big ? 'mdi:close' : 'mdi:arrow-expand'}"></ha-icon></button></div>
         <div class="graph nodata" id="graph">
           <div class="pinfo" id="pinfo"></div>
@@ -1107,6 +1113,12 @@ const R_STYLES = `
   .ptime { color: var(--primary-color); font-weight: 600; font-size: 0.9rem; font-variant-numeric: tabular-nums; margin-left: auto; }
   .expand { align-self: center; display: flex; padding: 4px; margin: -4px -6px -4px 0; border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); cursor: pointer; --mdc-icon-size: 20px; }
   .expand:hover { color: var(--primary-text-color); background: var(--secondary-background-color, rgba(127,127,127,0.15)); }
+  /* Large view: only the chart takes the full width; rooms, values, legend and controls keep a card's width. */
+  /* --bw: all room tiles in one row, each as wide as the longest name (set after the build). */
+  .big .tabs, .big .rhead, .big .rsub, .big .rstats, .big .legend, .big .graph-bottom { max-width: var(--bw, 760px); margin-left: auto; margin-right: auto; }
+  .big .tabs { grid-template-columns: repeat(var(--rn, 6), minmax(0, 1fr)); }
+  svg.chart .mk text { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--card-background-color, #1c1c1c); stroke-width: 3px; stroke-linejoin: round; }
+  svg.chart .mk circle { stroke: var(--card-background-color, #1c1c1c); stroke-width: 1.5; }
   .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; font-size: 0.75rem;
     color: var(--secondary-text-color); margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider-color, #ddd); }
   .legend span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -1297,7 +1309,7 @@ class TechEuI3RoomsCard extends HTMLElement {
     ];
     this.shadowRoot.innerHTML = `
       <style>${R_STYLES}</style>
-      <ha-card>
+      <ha-card class="${this._big ? 'big' : ''}">
         <div class="top"><div class="title" id="title"></div><span class="ptime" id="ptime"></span><button class="expand" id="expand" aria-label="${this._big ? 'Закрити' : 'Розгорнути'}"><ha-icon icon="${this._big ? 'mdi:close' : 'mdi:arrow-expand'}"></ha-icon></button></div>
         <div id="graph">
           <div class="tabs" id="tabs">${this._rooms.map((r) => `<button data-room="${r.i}"><span class="tn">${esc(r.name)}</span><b id="tt${r.i}"></b></button>`).join('')}</div>
@@ -1331,6 +1343,17 @@ class TechEuI3RoomsCard extends HTMLElement {
     }
     const found = this._rooms.find((r) => r.name === saved);
     this._selRoom(this._bigRoom != null ? this._bigRoom : found ? found.i : 0, false);
+    if (this._big) {
+      const hc = this.shadowRoot.querySelector('ha-card');
+      const n = this._rooms.length;
+      const fit = () => {
+        const names = [...this.shadowRoot.querySelectorAll('.tabs .tn')].map((e) => e.scrollWidth);
+        const tile = Math.max(100, Math.ceil(Math.max(0, ...names)) + 22); // + padding and border
+        hc.style.setProperty('--rn', n);
+        hc.style.setProperty('--bw', `${n * tile + (n - 1) * 6}px`);
+      };
+      requestAnimationFrame(fit);
+    }
     this._el('expand').addEventListener('click', () => (this._big ? this._bigClose() : openBig(this)));
     this._el('tabs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-room]');
@@ -1612,22 +1635,33 @@ class TechEuI3RoomsCard extends HTMLElement {
       const sm = (pts, win) => rSmooth(pts, t0, end, stepMs, Math.max(win, 2 * stepMs));
       const smGap = stepMs * 1.5;
       const off = (line) => this._off.has(line);
-      if (circ.length && !off('circ')) svg += `<path d="${path(sm(circ, 6 * 60000), YC, smGap)}" fill="none" stroke="${R_COLORS[`c${r.circuit}`]}" stroke-width="1" opacity="0.7"/>`;
+      // Smoothed lines once; the cursor puts a dot on each visible one (marks), with the raw value next to it.
+      const smRoom = sm(room, 30 * 60000);
+      const smRoom2 = room2.length ? sm(room2, 30 * 60000) : [];
+      const smCirc = circ.length ? sm(circ, 6 * 60000) : [];
+      const marks = [];
+      if (circ.length && !off('circ')) svg += `<path d="${path(smCirc, YC, smGap)}" fill="none" stroke="${R_COLORS[`c${r.circuit}`]}" stroke-width="1" opacity="0.7"/>`;
       if (setPts.length && !off('set')) svg += `<path class="set" d="${path(setPts, YT, 0)}"/>`;
       also.forEach((pts, k) => {
         if (k === 0 && !r.temp2 && off('second')) return;
-        svg += `<path d="${path(sm(pts, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_ALSO[k % R_ALSO.length]}" stroke-width="1.1" opacity="0.8"/>`;
+        const smA = sm(pts, 30 * 60000);
+        if (k === 0 && !r.temp2) marks.push({ sm: smA, raw: pts, y: YT, col: R_ALSO[0] });
+        svg += `<path d="${path(smA, YT, smGap)}" fill="none" stroke="${R_ALSO[k % R_ALSO.length]}" stroke-width="1.1" opacity="0.8"/>`;
       });
-      if (room2.length && !off('second')) svg += `<path d="${path(sm(room2, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
-      if (!off('temp')) svg += `<path d="${path(sm(room, 30 * 60000), YT, smGap)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (room2.length && !off('second')) marks.push({ sm: smRoom2, raw: room2, y: YT, col: R_COLORS.temp2 });
+      if (circ.length && !off('circ')) marks.push({ sm: smCirc, raw: circ, y: YC, col: R_COLORS[`c${r.circuit}`] });
+      if (!off('temp')) marks.push({ sm: smRoom, raw: room, y: YT, col: R_COLORS.temp });
+      if (room2.length && !off('second')) svg += `<path d="${path(smRoom2, YT, smGap)}" fill="none" stroke="${R_COLORS.temp2}" stroke-width="1.4"/>`;
+      if (!off('temp')) svg += `<path d="${path(smRoom, YT, smGap)}" fill="none" stroke="${R_COLORS.temp}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
       svg += `<line class="cursor" id="cur${r.i}" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
       // The cursor's time on the time axis, over the tick labels.
       svg += `<g class="curtime" id="ct${r.i}" visibility="hidden"><rect y="${RH - 16}" width="38" height="15" rx="4"/><text y="${RH - 5}" text-anchor="middle"></text></g>`;
+      svg += `<g class="mk" id="mk${r.i}"></g>`;
       const chart = this._el(`ch${r.i}`);
       chart.setAttribute('viewBox', `0 0 ${W} ${RH}`);
       chart.innerHTML = svg;
 
-      this._view.rooms[r.i] = { comfortRuns, setPts };
+      this._view.rooms[r.i] = { comfortRuns, setPts, marks, top, ph };
       this._setHtml(this._el(`rs${r.i}`), this._statsHtml(r, room, setPts, t0, t1));
     }
     this._showPoint();
@@ -1667,6 +1701,39 @@ class TechEuI3RoomsCard extends HTMLElement {
   }
 
   // Values at the picked moment (or now) in each room's header; one cursor across all rooms.
+  // Under the cursor: a dot on each visible line where it is drawn, and the raw value beside it.
+  _marks(r, sel, x) {
+    const g = this._el(`mk${r.i}`);
+    const v = this._view && this._view.rooms[r.i];
+    if (!g || !v) return;
+    if (sel == null || !v.marks) {
+      if (g.innerHTML) g.innerHTML = '';
+      return;
+    }
+    const pts = [];
+    for (const m of v.marks) {
+      const s = valueAt(m.sm, sel);
+      const raw = valueAt(m.raw, sel);
+      if (s == null || raw == null) continue;
+      pts.push({ y: m.y(s), col: m.col, txt: `${fmtNum(raw)}°` });
+    }
+    // Labels keep at least 14 px apart; on the right half they go to the left of the cursor.
+    const left = x > this._geo.w / 2;
+    const order = pts.slice().sort((a, b) => a.y - b.y);
+    let prev = -Infinity;
+    for (const p of order) {
+      p.ty = Math.max(p.y + 4, prev + 14);
+      prev = p.ty;
+    }
+    const bottom = v.top + v.ph + 4;
+    const over = prev - bottom;
+    if (over > 0) for (const p of order) p.ty -= over;
+    g.innerHTML = order
+      .map((p) => `<circle cx="${x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${p.col}"/>` +
+        `<text x="${(left ? x - 8 : x + 8).toFixed(1)}" y="${p.ty.toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="${p.col}">${p.txt}</text>`)
+      .join('');
+  }
+
   _showPoint() {
     const src = this._src();
     if (!src || !this._geo || !this._view) return;
@@ -1696,6 +1763,7 @@ class TechEuI3RoomsCard extends HTMLElement {
           ct.setAttribute('visibility', 'visible');
         }
       }
+      this._marks(r, sel, +x);
       this._setText(`tt${r.i}`, fmtNum(valueAt(hist[r.temp], t)) + '°');
       const v = this._view.rooms[r.i] || { comfortRuns: [], setPts: [] };
       const cap = (x) => String(x).charAt(0).toUpperCase() + String(x).slice(1);
