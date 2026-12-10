@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.11';
+const CARD_VERSION = '0.5.12';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -432,6 +432,32 @@ const G_DHW_H = 6;
 const gConv = (k, s) => (k === G_DHW ? (s === 'on' ? 1 : s === 'off' ? 0 : null) : parseNum(s));
 const GCH = { h: 220, l: 30, r: 34, t: 8, b: 22 };
 
+// Under the cursor: a dot on each visible line where it is drawn (smoothed), and the raw value beside it.
+// marks: [{ sm, raw, y: value -> px, col, fmt? }]. Labels keep apart; on the right half they go left of the cursor.
+function marksSvg(marks, sel, x, w, bottom, big) {
+  const pts = [];
+  for (const m of marks) {
+    const s = valueAt(m.sm, sel);
+    const raw = valueAt(m.raw, sel);
+    if (s == null || raw == null) continue;
+    pts.push({ y: m.y(s), col: m.col, txt: m.fmt ? m.fmt(raw) : `${fmtNum(raw)}°` });
+  }
+  const left = x > w / 2;
+  const gap = big ? 17 : 14;
+  const order = pts.sort((a, b) => a.y - b.y);
+  let prev = -Infinity;
+  for (const p of order) {
+    p.ty = Math.max(p.y + 4, prev + gap);
+    prev = p.ty;
+  }
+  const over = prev - bottom;
+  if (over > 0) for (const p of order) p.ty -= over;
+  return order
+    .map((p) => `<circle cx="${x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${p.col}"/>` +
+      `<text x="${(left ? x - 8 : x + 8).toFixed(1)}" y="${p.ty.toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="${p.col}">${p.txt}</text>`)
+    .join('');
+}
+
 // Chart height: the base one on the dashboard, most of the window in the large view (extra = the rest of the card).
 // The rest of the card is measured after each draw, so the large view fills the window exactly.
 const chartH = (card, base, extra) => (card._big ? Math.max(base, Math.round(window.innerHeight * 0.96 - (card._bigExtra ?? extra))) : base);
@@ -516,6 +542,8 @@ const G_STYLES = `
   ha-card.big { position: relative; }
   .big .top, .big .pinfo, .big .phint, .big .full-stats, .big .graph-bottom { max-width: 600px; margin-left: auto; margin-right: auto; zoom: 1.2; }
   .big svg.chart text { font-size: 13px; }
+  .big svg.chart .mk text { font-size: 15px; font-weight: 600; paint-order: stroke; stroke: var(--card-background-color, #1c1c1c); stroke-width: 3px; stroke-linejoin: round; }
+  .big svg.chart .mk circle { stroke: var(--card-background-color, #1c1c1c); stroke-width: 1.5; }
   .big .expand { position: absolute; top: 12px; right: 12px; margin: 0; }
   svg.chart .curtime rect { fill: var(--primary-color); }
   svg.chart .curtime text { fill: var(--text-primary-color, #fff); font-weight: 600; }
@@ -966,6 +994,7 @@ class TechEuI3GraphCard extends HTMLElement {
       svg += `<text x="${x.toFixed(1)}" y="${GH - 6}" text-anchor="middle">${hhmm(d)}</text>`;
     }
 
+    const marks = [];
     for (const s of visible) {
       const yf = s.axis === 't' ? YT : YP;
       const width = s.axis === 'p' ? 1.2 : 1.8;
@@ -976,10 +1005,14 @@ class TechEuI3GraphCard extends HTMLElement {
       const pts = s.smooth ? rSmooth(data[s.key], t0, Math.min(t1, Date.now()), stepMs, Math.max(6 * 60000, 2 * stepMs)) : data[s.key];
       const gap = s.smooth ? stepMs * 1.5 : (s.gap || 0) * 60000;
       svg += `<path d="${linePath(pts, X, yf, GCH.l, W - GCH.r, gap)}" fill="none" stroke="${s.color}" stroke-width="${width}" stroke-linejoin="round"${dash}/>`;
+      marks.push({ sm: pts, raw: data[s.key], y: yf, col: s.color, fmt: s.unit === '%' ? (v) => `${Math.round(v)}%` : (v) => `${fmtNum(v)}°` });
     }
+    // Values at the cursor only in the large view: on the small card six labels would not be readable.
+    this._marksData = this._big ? { marks, bottom: GCH.t + ph + 4 } : null;
     svg += `<line class="cursor" id="cursor" x1="0" x2="0" y1="${GCH.t}" y2="${GCH.t + ph}" visibility="hidden"/>`;
     // The cursor's time on the time axis, over the tick labels (as on the rooms card).
     svg += `<g class="curtime" id="curtime" visibility="hidden"><rect y="${GH - 18}" width="${this._big ? 44 : 38}" height="16" rx="4"/><text y="${GH - 6}" text-anchor="middle"></text></g>`;
+    svg += `<g class="mk" id="mk"></g>`;
     const chart = this._el('chart');
     chart.setAttribute('viewBox', `0 0 ${W} ${GH}`);
     chart.innerHTML = svg;
@@ -1021,6 +1054,12 @@ class TechEuI3GraphCard extends HTMLElement {
         txt.textContent = hhmm(new Date(sel));
         ct.setAttribute('visibility', 'visible');
       }
+    }
+    const mk = this._el('mk');
+    if (mk) {
+      const md = this._marksData;
+      const html = sel == null || !md ? '' : marksSvg(md.marks, sel, GCH.l + ((sel - this._geo.t0) / (this._geo.t1 - this._geo.t0)) * this._geo.pw, this._geo.w, md.bottom, true);
+      if (mk.innerHTML !== html) mk.innerHTML = html;
     }
     this._setText('ptime', sel != null ? hhmm(new Date(sel)) : src.live ? 'Зараз' : this._endTxt());
     const fmt = (s, v) => (v == null ? NA : s.unit === '%' ? `${Math.round(v)}%` : `${fmtNum(v)} ${s.unit}`);
@@ -1727,32 +1766,8 @@ class TechEuI3RoomsCard extends HTMLElement {
     const g = this._el(`mk${r.i}`);
     const v = this._view && this._view.rooms[r.i];
     if (!g || !v) return;
-    if (sel == null || !v.marks) {
-      if (g.innerHTML) g.innerHTML = '';
-      return;
-    }
-    const pts = [];
-    for (const m of v.marks) {
-      const s = valueAt(m.sm, sel);
-      const raw = valueAt(m.raw, sel);
-      if (s == null || raw == null) continue;
-      pts.push({ y: m.y(s), col: m.col, txt: `${fmtNum(raw)}°` });
-    }
-    // Labels keep at least 14 px apart; on the right half they go to the left of the cursor.
-    const left = x > this._geo.w / 2;
-    const order = pts.slice().sort((a, b) => a.y - b.y);
-    let prev = -Infinity;
-    for (const p of order) {
-      p.ty = Math.max(p.y + 4, prev + 14);
-      prev = p.ty;
-    }
-    const bottom = v.top + v.ph + 4;
-    const over = prev - bottom;
-    if (over > 0) for (const p of order) p.ty -= over;
-    g.innerHTML = order
-      .map((p) => `<circle cx="${x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${p.col}"/>` +
-        `<text x="${(left ? x - 8 : x + 8).toFixed(1)}" y="${p.ty.toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="${p.col}">${p.txt}</text>`)
-      .join('');
+    const html = sel == null || !v.marks ? '' : marksSvg(v.marks, sel, x, this._geo.w, v.top + v.ph + 4, this._big);
+    if (g.innerHTML !== html) g.innerHTML = html;
   }
 
   _showPoint() {
