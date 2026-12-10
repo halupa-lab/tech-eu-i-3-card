@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.10';
+const CARD_VERSION = '0.5.11';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -1327,7 +1327,6 @@ class TechEuI3RoomsCard extends HTMLElement {
       [line(R_COLORS.c1, 1.5), 'Вода контуру (права шкала)'],
       ...(c.boiler_dhw ? [[strip(R_COLORS.dhw), 'Котел гріє бак']] : []),
       ...(c.circuit1_pump || c.circuit2_pump ? [[strip(R_COLORS.pump), 'Насос контуру стоїть']] : []),
-      ...(this._rooms.some((r) => r.heater) ? [[strip(R_COLORS.heater), 'Дод. обігрів']] : []),
     ];
     this.shadowRoot.innerHTML = `
       <style>${R_STYLES}</style>
