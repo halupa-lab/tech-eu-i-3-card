@@ -17,7 +17,9 @@ circuit2_valve: sensor.tech_rs_built_in_valve_2
 # Pump of each circuit: from the valve sensors' `valvePump` attribute, or from the package sensors:
 circuit1_pump: binary_sensor.tech_kontur_1_nasos
 circuit2_pump: binary_sensor.tech_kontur_2_nasos
-# DHW tank (tech-eu-i-3-packages v0.2.0). `dhw_pump` (a binary sensor) is left out: tech-controllers v3.1.0 has no entity for it.
+# DHW tank (tech-eu-i-3-packages v0.2.0). `dhw_pump` needs tech-controllers v3.2.0 from halupa-lab (the original v3.1.0 has no entity for it).
 dhw_temp: sensor.tech_dhw_temperature
 dhw_setpoint: sensor.tech_dhw_set_temperature
+dhw_pump: binary_sensor.kotelnia_tech_rs_dhw_pump
+dhw_circulation: binary_sensor.tech_rs_circulation_pump
 heating_demand: binary_sensor.tech_rs_need_for_heating

@@ -4,13 +4,15 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.6.0';
+const CARD_VERSION = '0.7.0';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
 
 const NA = '—';
 const CIRCUITS = [1, 2];
+// Pumps of the DHW block: [config key and element id, label].
+const DHW_PUMPS = [['dhw_pump', 'Нагрів бака'], ['dhw_circulation', 'Рециркуляція']];
 
 const fmtNum = (v, digits = 1) => (v == null ? NA : v.toFixed(digits));
 const fmtUnit = (v, unit, digits) => (v == null ? NA : `${fmtNum(v, digits)} ${unit}`);
@@ -140,6 +142,11 @@ const STYLES = `
   /* DHW tank: one full-width block under the circuits, values on one line. */
   .dhw { --c: #29b6f6; margin-bottom: 12px; }
   .dhw-row { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 10px; }
+  /* One line per pump: label left, badge right. */
+  .dhw-pump { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; font-size: 0.85rem; }
+  .dhw-pump .muted { padding: 0 2px; }
+  /* Invisible longest text: both badges get the same width, so the icons and texts line up. */
+  .dhw-pump .pump span::after { content: 'працює'; display: block; height: 0; overflow: hidden; visibility: hidden; }
 
   /* Pumps and heating demand: label left, state right; green when working. */
   .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
@@ -314,12 +321,14 @@ class TechEuI3Card extends HTMLElement {
           <div class="blocks">${CIRCUITS.map((n) => this._circuitHtml(n)).join('')}</div>
 
           <div class="block dhw" id="dhw">
-            <div class="block-head"><ha-icon icon="mdi:water-thermometer"></ha-icon><span class="name" id="dhw-name"></span>
-              <span class="pump" id="dhw-pump" data-key="dhw_pump" hidden><ha-icon icon="mdi:pump"></ha-icon><span id="dhw-pump-v"></span></span></div>
+            <div class="block-head"><ha-icon icon="mdi:water-thermometer"></ha-icon><span class="name" id="dhw-name"></span></div>
             <div class="dhw-row">
               <span class="big num" id="dhw-temp" data-key="dhw_temp" data-optional>${NA}</span>
               <span class="line muted num" id="dhw-set" data-key="dhw_setpoint" data-optional>задано ${NA}</span>
             </div>
+            ${DHW_PUMPS.map(([key, name]) => `
+            <div class="dhw-pump" id="${key}" data-key="${key}" hidden><span class="muted">${name}</span>
+              <span class="pump" id="${key}-badge"><ha-icon icon="mdi:pump"></ha-icon><span id="${key}-v"></span></span></div>`).join('')}
           </div>
 
           <div class="chips" id="chips"></div>
@@ -341,7 +350,7 @@ class TechEuI3Card extends HTMLElement {
       this._el(`c${n}`).hidden = !['temp', 'setpoint', 'valve'].some((k) => this._config[`circuit${n}_${k}`]);
     }
     this._el('dhw-name').textContent = this._config.dhw_name || '';
-    this._el('dhw').hidden = !['temp', 'setpoint', 'pump'].some((k) => this._config[`dhw_${k}`]);
+    this._el('dhw').hidden = !['temp', 'setpoint', 'pump', 'circulation'].some((k) => this._config[`dhw_${k}`]);
     // Pump badge opens the pump sensor if one is set, else the valve sensor that carries `valvePump`.
     for (const n of CIRCUITS) {
       const id = this._config[`circuit${n}_pump`] || this._config[`circuit${n}_valve`];
@@ -413,11 +422,13 @@ class TechEuI3Card extends HTMLElement {
 
     this._setText('dhw-temp', fmtUnit(this._num('dhw_temp'), '°C'));
     this._setText('dhw-set', `задано ${fmtUnit(this._num('dhw_setpoint'), '°C')}`);
-    const dhwPump = this._bool('dhw_pump');
-    const dhwPumpEl = this._el('dhw-pump');
-    if (dhwPumpEl.hidden !== (dhwPump == null)) dhwPumpEl.hidden = dhwPump == null;
-    this._setClass('dhw-pump', 'on', dhwPump === true);
-    this._setText('dhw-pump-v', dhwPump ? 'працює' : 'стоїть');
+    for (const [key] of DHW_PUMPS) {
+      const on = this._bool(key);
+      const row = this._el(key);
+      if (row.hidden !== (on == null)) row.hidden = on == null;
+      this._setClass(`${key}-badge`, 'on', on === true);
+      this._setText(`${key}-v`, on ? 'працює' : 'стоїть');
+    }
 
     // Contacts are binary sensors of device class "opening": `on` is what eModul shows as ON.
     for (const [i, c] of this._chips().entries()) {

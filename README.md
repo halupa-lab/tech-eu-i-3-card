@@ -14,7 +14,7 @@ One JavaScript file, no build step, no dependencies. **Read-only:** the card nev
 
 - Supply temperature from the boiler (CH sensor), the controller's operating mode, and the outside temperature.
 - Two circuits side by side (stacked when the card is narrow): temperature after the valve, setpoint, valve opening % as a bar. At 100 % the bar turns amber. Next to the circuit name: its pump, green «працює» or grey «стоїть», from the `valvePump` attribute the integration puts on the valve sensor (or from `circuitN_pump` if set). When the supply itself is lower than a circuit's setpoint, the block says by how much: the valve cannot make up for it.
-- The DHW tank in its own block under the circuits, when any of its keys is set: current temperature (`dhw_temp`), set temperature (`dhw_setpoint`) and its pump (`dhw_pump`, a binary sensor, `on` = running; without it no pump is shown). `dhw_name` defaults to «Бак ГВП».
+- The DHW tank in its own block under the circuits, when any of its keys is set: current temperature (`dhw_temp`), set temperature (`dhw_setpoint`), and one line per pump, «працює» or «стоїть»: the pump that heats the tank (`dhw_pump`) and the hot water recirculation pump (`dhw_circulation`). Both are binary sensors, `on` = running; a pump that is not set or unavailable is not shown. `dhw_name` defaults to «Бак ГВП».
 - Other pumps (as many as you list, with your names) and the heating demand contact: «увімк.» / «вимк.» as eModul reports them (`on` / `off`).
 - «Немає даних від TECH (eModul)» when the supply sensor is unavailable (the integration could not reach the cloud); the values below are faded.
 - `unavailable` / `unknown` / missing values are shown as «—», never as 0. Return temperature sensors are not used (the EU-i-3 Plus reports −203 °C without a return sensor).
@@ -75,6 +75,7 @@ pumps:                         # optional: other pumps, one chip each
 dhw_temp: sensor.xxx           # optional: DHW tank temperature
 dhw_setpoint: sensor.xxx       # optional: DHW set temperature
 dhw_pump: binary_sensor.xxx    # optional: DHW pump, on = running
+dhw_circulation: binary_sensor.xxx  # optional: hot water recirculation pump, on = running
 heating_demand: binary_sensor.xxx  # Need for heating
 ```
 
