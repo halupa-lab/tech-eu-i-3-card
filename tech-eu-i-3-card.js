@@ -4,7 +4,7 @@
  * Vanilla Web Component: no build step, no dependencies, read-only (no controls, no service calls).
  * Made for the tech-controllers integration (eModul cloud), but every entity comes from the card YAML.
  */
-const CARD_VERSION = '0.5.19';
+const CARD_VERSION = '0.6.0';
 const CARD_TAG = 'tech-eu-i-3-card';
 const GRAPH_TAG = 'tech-eu-i-3-graph-card'; // 24 h graph: supply, circuits, valves
 const ROOMS_TAG = 'tech-eu-i-3-rooms-card'; // room temperatures against the thermostat schedules
@@ -137,6 +137,10 @@ const STYLES = `
   .valve.full .bar i { background: #f5a400; }
   .valve.full .valve-k b { color: #f5a400; }
 
+  /* DHW tank: one full-width block under the circuits, values on one line. */
+  .dhw { --c: #29b6f6; margin-bottom: 12px; }
+  .dhw-row { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 10px; }
+
   /* Pumps and heating demand: label left, state right; green when working. */
   .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
   .chip { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; min-width: 0;
@@ -156,6 +160,7 @@ class TechEuI3Card extends HTMLElement {
       title: 'Опалення',
       circuit1_name: 'Контур 1',
       circuit2_name: 'Контур 2',
+      dhw_name: 'Бак ГВП',
       ...config,
     };
     // The visual editor calls setConfig on every keystroke, so the DOM is rebuilt from the new config.
@@ -308,6 +313,15 @@ class TechEuI3Card extends HTMLElement {
 
           <div class="blocks">${CIRCUITS.map((n) => this._circuitHtml(n)).join('')}</div>
 
+          <div class="block dhw" id="dhw">
+            <div class="block-head"><ha-icon icon="mdi:water-thermometer"></ha-icon><span class="name" id="dhw-name"></span>
+              <span class="pump" id="dhw-pump" data-key="dhw_pump" hidden><ha-icon icon="mdi:pump"></ha-icon><span id="dhw-pump-v"></span></span></div>
+            <div class="dhw-row">
+              <span class="big num" id="dhw-temp" data-key="dhw_temp" data-optional>${NA}</span>
+              <span class="line muted num" id="dhw-set" data-key="dhw_setpoint" data-optional>задано ${NA}</span>
+            </div>
+          </div>
+
           <div class="chips" id="chips"></div>
         </div>
       </ha-card>`;
@@ -326,6 +340,8 @@ class TechEuI3Card extends HTMLElement {
     for (const n of CIRCUITS) {
       this._el(`c${n}`).hidden = !['temp', 'setpoint', 'valve'].some((k) => this._config[`circuit${n}_${k}`]);
     }
+    this._el('dhw-name').textContent = this._config.dhw_name || '';
+    this._el('dhw').hidden = !['temp', 'setpoint', 'pump'].some((k) => this._config[`dhw_${k}`]);
     // Pump badge opens the pump sensor if one is set, else the valve sensor that carries `valvePump`.
     for (const n of CIRCUITS) {
       const id = this._config[`circuit${n}_pump`] || this._config[`circuit${n}_valve`];
@@ -394,6 +410,14 @@ class TechEuI3Card extends HTMLElement {
       this._setClass(`c${n}-pump`, 'on', pump === true);
       this._setText(`c${n}-pump-v`, pump ? 'працює' : 'стоїть');
     }
+
+    this._setText('dhw-temp', fmtUnit(this._num('dhw_temp'), '°C'));
+    this._setText('dhw-set', `задано ${fmtUnit(this._num('dhw_setpoint'), '°C')}`);
+    const dhwPump = this._bool('dhw_pump');
+    const dhwPumpEl = this._el('dhw-pump');
+    if (dhwPumpEl.hidden !== (dhwPump == null)) dhwPumpEl.hidden = dhwPump == null;
+    this._setClass('dhw-pump', 'on', dhwPump === true);
+    this._setText('dhw-pump-v', dhwPump ? 'працює' : 'стоїть');
 
     // Contacts are binary sensors of device class "opening": `on` is what eModul shows as ON.
     for (const [i, c] of this._chips().entries()) {
@@ -1953,7 +1977,7 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: CARD_TAG,
   name: 'TECH EU-i-3 Card',
-  description: 'Read-only: TECH EU-i-3 Plus underfloor heating — supply, outside, two circuits with valves, pumps.',
+  description: 'Read-only: TECH EU-i-3 Plus underfloor heating — supply, outside, two circuits with valves, DHW tank, pumps.',
 });
 
 window.customCards.push({
